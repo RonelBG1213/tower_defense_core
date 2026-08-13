@@ -1,0 +1,71 @@
+{
+  "_comment": [
+    "What you build. Keys starting with an underscore are comments.",
+    "",
+    "A tower IS its tiers -- upgrading swaps to the next one wholesale rather than",
+    "adding a modifier, so a tier can change what a tower is for and not merely",
+    "how much of it there is. `cost` on tier 0 is the build cost; on later tiers",
+    "it is the cost of that one upgrade step. Selling refunds SELL_REFUND (0.6) of",
+    "everything sunk in.",
+    "",
+    "range is in pixels; a tile is 16. cooldown is ticks between shots at 60/sec.",
+    "projectile_speed of 0 means hitscan -- the shot lands the tick it is fired.",
+    "Only the tesla is hitscan, because flight time is what makes a runner",
+    "genuinely hard to hit and removing it removes the runner's whole point.",
+    "",
+    "pierce is armour ignored. It is the one stat that changes which creeps a",
+    "tower can touch at all, rather than how fast it kills them."
+  ],
+
+  "arrow": {
+    "name": "Arrow",
+    "sprite": "arrow",
+    "blurb": "cheap, fast, one target",
+    "targeting": "first",
+    "_note": "The tower you always open with and never win with alone. No pierce, so armour 4 reduces it to the 1-damage floor and a brute simply walks through a wall of them.",
+    "tiers": [
+      { "cost": 18, "damage": 4,  "range": 56, "cooldown": 26, "projectile_speed": 5.0, "projectile_sprite": "bolt" },
+      { "cost": 26, "damage": 7,  "range": 62, "cooldown": 22, "projectile_speed": 5.5, "projectile_sprite": "bolt" },
+      { "cost": 44, "damage": 11, "range": 70, "cooldown": 18, "projectile_speed": 6.0, "projectile_sprite": "bolt" }
+    ]
+  },
+
+  "cannon": {
+    "name": "Cannon",
+    "sprite": "cannon",
+    "blurb": "splash, slow, misses fast",
+    "targeting": "strongest",
+    "_note": "Splash at full strength inside the radius -- no falloff, because falloff makes a cannon impossible to place deliberately. Long cooldown and slow shells mean it whiffs constantly on runners and shreds a swarm.",
+    "tiers": [
+      { "cost": 34, "damage": 9,  "range": 64, "cooldown": 66, "splash": 20, "projectile_speed": 3.0, "projectile_sprite": "shell" },
+      { "cost": 46, "damage": 15, "range": 70, "cooldown": 60, "splash": 24, "projectile_speed": 3.2, "projectile_sprite": "shell" },
+      { "cost": 72, "damage": 24, "range": 76, "cooldown": 54, "splash": 30, "projectile_speed": 3.5, "projectile_sprite": "shell" }
+    ]
+  },
+
+  "frost": {
+    "name": "Frost",
+    "sprite": "frost",
+    "blurb": "barely hurts, buys time",
+    "targeting": "first",
+    "_note": "Damage is almost an afterthought; the slow is the product. Slows refresh rather than stack, so a second frost tower buys duration and coverage, never a deeper freeze. The warded creep exists to punish building only these.",
+    "tiers": [
+      { "cost": 24, "damage": 1, "range": 48, "cooldown": 40, "slow_factor": 0.55, "slow_ticks": 70, "projectile_speed": 4.0, "projectile_sprite": "shard" },
+      { "cost": 30, "damage": 3, "range": 54, "cooldown": 36, "slow_factor": 0.45, "slow_ticks": 80, "projectile_speed": 4.2, "projectile_sprite": "shard" },
+      { "cost": 52, "damage": 6, "range": 60, "cooldown": 32, "slow_factor": 0.35, "slow_ticks": 95, "projectile_speed": 4.5, "projectile_sprite": "shard" }
+    ]
+  },
+
+  "tesla": {
+    "name": "Tesla",
+    "sprite": "tesla",
+    "blurb": "dear, ignores armour",
+    "targeting": "strongest",
+    "_note": "Hitscan and heavily piercing: the only tower whose damage is not eaten by armour, and therefore the only real answer to brutes and to the warlord. Priced and paced so it cannot also be your answer to a swarm.",
+    "tiers": [
+      { "cost": 55,  "damage": 22, "range": 80, "cooldown": 90, "pierce": 10, "projectile_sprite": "spark" },
+      { "cost": 70,  "damage": 38, "range": 88, "cooldown": 82, "pierce": 14, "projectile_sprite": "spark" },
+      { "cost": 110, "damage": 62, "range": 96, "cooldown": 74, "pierce": 20, "projectile_sprite": "spark" }
+    ]
+  }
+}

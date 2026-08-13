@@ -1,0 +1,94 @@
+{
+  "_comment": [
+    "What walks the path. Keys starting with an underscore are comments -- JSON",
+    "has none of its own and this is where an explanation is worth most.",
+    "",
+    "speed is PIXELS OF ROUTE PER TICK at 60 ticks/sec. A tile is 16px, so 0.55",
+    "is about two seconds per tile. armour is FLAT reduction per hit with a floor",
+    "of 1 damage getting through -- that floor is why a rapid-fire arrow tower is",
+    "useless against a brute while one big tesla hit is not, and it is the main",
+    "reason tower choice matters at all.",
+    "",
+    "To add a creep: append here, add its sprite name to SPRITE_ORDER in",
+    "config.py, paint it in tools/gen_art.py, and regenerate. test_atlas.py fails",
+    "if the data and the art disagree about which sprites exist."
+  ],
+
+  "runner": {
+    "_note": "Asks whether your towers can hit anything fast. Cheap to kill if you can catch it; frost is the honest answer, not more damage.",
+    "name": "Runner",
+    "sprite": "runner",
+    "hp": 14,
+    "speed": 1.1,
+    "armour": 0,
+    "bounty": 2,
+    "radius": 4.0
+  },
+
+  "grunt": {
+    "_note": "The baseline. Every other creep is described by how it differs from this one.",
+    "name": "Grunt",
+    "sprite": "grunt",
+    "hp": 26,
+    "speed": 0.55,
+    "armour": 2,
+    "bounty": 3,
+    "radius": 5.0
+  },
+
+  "swarm": {
+    "_note": "Individually nothing, arrives twenty at a time. What makes the cannon's splash worth its cost -- single-target towers drown in these.",
+    "name": "Swarm",
+    "sprite": "swarm",
+    "hp": 8,
+    "speed": 0.78,
+    "armour": 0,
+    "bounty": 1,
+    "radius": 3.5
+  },
+
+  "brute": {
+    "_note": "Armour 4 means a 4-damage arrow does 1. Slow enough to shoot for a long time and still not die to the wrong tower. The tesla's pierce is the answer.",
+    "name": "Brute",
+    "sprite": "brute",
+    "hp": 140,
+    "speed": 0.30,
+    "armour": 7,
+    "bounty": 10,
+    "radius": 6.5
+  },
+
+  "warded": {
+    "_note": "Immune to frost. Exists so a board built entirely of frost towers has something it cannot handle -- the counter to the counter.",
+    "name": "Warded",
+    "sprite": "warded",
+    "hp": 55,
+    "speed": 0.62,
+    "armour": 3,
+    "bounty": 6,
+    "radius": 5.5,
+    "slow_immune": true
+  },
+
+  "warlord": {
+    "_note": [
+      "The boss. Armoured, slow, and it shields every 300 ticks for 120 of them,",
+      "taking a third of the damage while it does. The shield is the whole fight:",
+      "it starts ON COOLDOWN, so the fight opens with a window you can hurt it in,",
+      "and the rhythm from then on is five seconds of shield, five of opening.",
+      "Leaking it costs 5 lives, which is what makes it a boss rather than a wall."
+    ],
+    "name": "Warlord",
+    "sprite": "warlord",
+    "hp": 850,
+    "speed": 0.28,
+    "armour": 8,
+    "bounty": 60,
+    "leak_cost": 5,
+    "radius": 9.0,
+    "sprite_scale": 2,
+    "shield_period": 300,
+    "shield_ticks": 120,
+    "shield_reduction": 0.34
+  }
+}

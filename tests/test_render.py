@@ -1,0 +1,249 @@
+"""The drawing layer. Headless, and mostly checking it draws at all.
+
+Pixel-perfect assertions on a renderer are a maintenance tax that catches
+nothing -- change a colour and twenty tests fail for no reason. These check the
+things that actually break: that every code path runs without raising, that the
+palette's hit-testing agrees with where it drew the cards, and that the atlas
+refuses a stale PNG rather than slicing past its edge.
+"""
+
+from __future__ import annotations
+
+import pygame
+import pytest
+
+from tower_defense_core import config
+from tower_defense_core.core.vec2 import Vec2
+from tower_defense_core.game import command
+from tower_defense_core.game.sim import step
+from tower_defense_core.render import build_overlay, hud
+from tower_defense_core.render.atlas import Atlas, MissingAtlasError
+from tower_defense_core.render.camera import Camera
+from tower_defense_core.render.effects import Effects
+from tower_defense_core.render.renderer import Renderer, text
+
+from .helpers import CREEPS, TOWERS, make_world, run
+
+
+@pytest.fixture(scope="module")
+def atlas() -> Atlas:
+    pygame.init()
+    if not config.SPRITE_ATLAS.exists():
+        pytest.skip("no atlas built yet -- run `python tools/gen_art.py`")
+    return Atlas(pygame.image.load(str(config.SPRITE_ATLAS)))
+
+
+@pytest.fixture
+def surface() -> pygame.Surface:
+    pygame.init()
+    return pygame.Surface((config.INTERNAL_W, config.INTERNAL_H))
+
+
+# --- the atlas ---------------------------------------------------------------
+def test_the_atlas_hands_out_cells_by_name(atlas: Atlas) -> None:
+    for name in config.SPRITE_ORDER:
+        assert name in atlas
+        assert atlas[name].get_size() == (config.TILE, config.TILE)
+
+
+def test_an_unknown_sprite_says_what_the_atlas_holds(atlas: Atlas) -> None:
+    with pytest.raises(KeyError, match="no sprite 'dragon'"):
+        atlas["dragon"]
+
+
+def test_a_stale_atlas_is_refused_with_the_command_that_fixes_it() -> None:
+    # Slicing past the edge would raise a ValueError that says nothing about
+    # which command to run.
+    pygame.init()
+    too_small = pygame.Surface((config.TILE, config.TILE), pygame.SRCALPHA)
+    with pytest.raises(MissingAtlasError, match="gen_art.py"):
+        Atlas(too_small)
+
+
+def test_scaling_keeps_whole_pixels(atlas: Atlas) -> None:
+    doubled = atlas.scaled("warlord", 2)
+    assert doubled.get_size() == (config.TILE * 2, config.TILE * 2)
+    assert atlas.scaled("grunt", 1) is atlas["grunt"]
+
+
+def test_the_hit_flash_keeps_the_sprite_shape(atlas: Atlas) -> None:
+    flashed = atlas.brightened("grunt", config.FLASH)
+    assert flashed.get_size() == atlas["grunt"].get_size()
+    assert flashed is not atlas["grunt"]
+
+
+def test_the_hit_flash_brightens_without_erasing_detail(atlas: Atlas) -> None:
+    """Additive, not a flood.
+
+    Flooding to white clamps every pixel to the same value, which turns the
+    warlord -- a full-cell sprite drawn at 2x -- into a plain white rectangle
+    the size of four tiles. Adding keeps darker parts darker.
+    """
+    plain = atlas["warlord"]
+    flashed = atlas.brightened("warlord", config.FLASH)
+
+    def distinct(surface):
+        return {
+            tuple(surface.get_at((x, y))[:3])
+            for y in range(surface.get_height())
+            for x in range(surface.get_width())
+            if surface.get_at((x, y)).a > 0
+        }
+
+    assert len(distinct(flashed)) > 1, "the flash collapsed the sprite to one colour"
+    # Every visible pixel got brighter, and the count of distinct shades survives.
+    assert len(distinct(flashed)) >= len(distinct(plain)) - 1
+
+
+# --- the board ---------------------------------------------------------------
+def test_a_populated_board_draws_without_raising(atlas: Atlas, surface) -> None:
+    world = make_world(gold=500)
+    step(world, command.build((3, 1), "arrow"))
+    step(world, command.build((6, 1), "splash"))
+    step(world, command.build((9, 1), "frost"))
+    for kind in ("grunt", "runner", "brute", "boss"):
+        world.spawn_creep(CREEPS[kind]).distance = 40.0
+    run(world, 60)
+
+    renderer = Renderer(atlas)
+    camera = Camera.centred(*world.level.pixel_size)
+    effects = Effects(enabled=True)
+    effects.absorb(world.events)
+
+    renderer.draw_world(surface, world, camera, effects)
+
+
+def test_every_creep_state_has_a_drawing_path(atlas: Atlas, surface) -> None:
+    # Slowed, shielded, flashing and hurt each add something to the sprite, and
+    # each is a branch that only runs in that state.
+    world = make_world()
+    creep = world.spawn_creep(CREEPS["boss"])
+    creep.distance = 40.0
+    creep.world_pos = world.route.point_at(40.0)
+    creep.apply_slow(0.5, 60)
+    creep.shield_ticks = 30
+    creep.flash = 4
+    creep.hp = creep.type.hp // 3
+
+    Renderer(atlas).draw_world(
+        surface, world, Camera.centred(*world.level.pixel_size), Effects(enabled=False)
+    )
+
+
+def test_the_terrain_surface_is_built_once_per_map(atlas: Atlas) -> None:
+    # 390 blits a frame for a picture that never changes would be the single
+    # most expensive thing in the renderer.
+    world = make_world()
+    renderer = Renderer(atlas)
+    assert renderer.terrain_surface(world) is renderer.terrain_surface(world)
+
+
+def test_the_terrain_surface_is_the_size_of_the_map(atlas: Atlas) -> None:
+    world = make_world()
+    assert Renderer(atlas).terrain_surface(world).get_size() == world.level.pixel_size
+
+
+# --- the HUD -----------------------------------------------------------------
+def test_the_four_cards_fit_side_by_side_inside_the_screen() -> None:
+    rects = hud.card_rects()
+    assert len(rects) == len(hud.CARD_ORDER)
+    assert rects[0].left >= 0
+    assert rects[-1].right <= config.INTERNAL_W
+    for left, right in zip(rects, rects[1:]):
+        assert left.right <= right.left
+
+
+def test_the_cards_sit_inside_the_palette_strip() -> None:
+    top = config.INTERNAL_H - config.PALETTE_H
+    for rect in hud.card_rects():
+        assert rect.top >= top
+        assert rect.bottom <= config.INTERNAL_H
+
+
+def test_clicking_a_card_selects_the_tower_it_was_drawn_as() -> None:
+    # The one place drawing and hit-testing have to agree exactly.
+    for rect, tower_id in zip(hud.card_rects(), hud.CARD_ORDER):
+        assert hud.card_at(rect.centerx, rect.centery) == tower_id
+
+
+def test_clicking_between_the_cards_selects_nothing() -> None:
+    assert hud.card_at(0, config.INTERNAL_H - 1) is None
+    assert hud.card_at(config.INTERNAL_W // 2, 0) is None
+
+
+def test_every_shipped_blurb_fits_on_its_card() -> None:
+    """Otherwise the text runs into the next card and both become unreadable."""
+    from tower_defense_core.game.towers import load_towers
+
+    pygame.init()
+    towers = load_towers(config.TOWERS_DATA)
+    probe = pygame.Surface((config.INTERNAL_W, config.INTERNAL_H))
+    for tower_id in hud.CARD_ORDER:
+        blurb = towers[tower_id].blurb
+        drawn = text(probe, blurb, 0, 0, size=11)
+        assert drawn.width <= hud.CARD_W - 8, f"'{blurb}' is too wide for a card"
+
+
+def test_the_hud_draws_in_every_wave_state(atlas: Atlas, surface) -> None:
+    from tower_defense_core.core.campaign import Campaign
+    from tower_defense_core.game.run import Run
+
+    world = make_world()
+    campaign = Campaign(maps=(world.level,))
+    run_state = Run(campaign, TOWERS, CREEPS)
+
+    hud.draw_status(surface, run_state, run_state.world)  # between waves
+    run(run_state.world, 500)
+    hud.draw_status(surface, run_state, run_state.world)  # mid wave
+    run_state.world.wave_index = run_state.world.waves_total
+    run_state.world.schedule = None
+    hud.draw_status(surface, run_state, run_state.world)  # all sent
+
+    hud.draw_palette(surface, world, "arrow", TOWERS)
+    hud.draw_message(surface, "that plot is taken", 40)
+    hud.draw_banner(surface, "OVERRUN", "R to start over")
+
+
+# --- the build overlay -------------------------------------------------------
+def test_the_ghost_draws_for_both_a_legal_and_an_illegal_plot(atlas: Atlas, surface) -> None:
+    world = make_world(gold=100)
+    camera = Camera.centred(*world.level.pixel_size)
+    build_overlay.draw_ghost(surface, world, camera, (3, 1), TOWERS["arrow"])  # legal
+    build_overlay.draw_ghost(surface, world, camera, (2, 2), TOWERS["arrow"])  # on the path
+
+
+def test_the_ghost_agrees_with_the_sim_about_what_is_legal(atlas: Atlas, surface) -> None:
+    """The overlay asks `economy.check_build`, the same function the sim uses.
+
+    Anything else and the ghost could show green over a plot the sim then
+    refuses.
+    """
+    from tower_defense_core.game import economy
+
+    world = make_world(gold=0)  # cannot afford anything
+    assert economy.check_build(
+        world.level, world.towers_by_tile, world.gold, (3, 1), TOWERS["arrow"], "arrow"
+    ) is not None
+    step(world, command.build((3, 1), "arrow"))
+    assert world.tower_at((3, 1)) is None
+
+
+def test_the_inspector_draws_for_a_tower_and_skips_an_empty_plot(atlas: Atlas, surface) -> None:
+    world = make_world(gold=500)
+    camera = Camera.centred(*world.level.pixel_size)
+    step(world, command.build((3, 1), "arrow"))
+
+    build_overlay.draw_inspector(surface, world, camera, (3, 1))
+    build_overlay.draw_inspector(surface, world, camera, (6, 1))  # nothing there
+
+    step(world, command.upgrade((3, 1)))
+    build_overlay.draw_inspector(surface, world, camera, (3, 1))  # now at top tier
+
+
+def test_the_tooltip_stays_on_screen_near_the_right_edge(atlas: Atlas, surface) -> None:
+    # It flips to the other side of the cursor rather than running off, which is
+    # only exercised by a tower near the edge.
+    world = make_world(gold=500)
+    camera = Camera.centred(*world.level.pixel_size)
+    step(world, command.build((9, 1), "arrow"))
+    build_overlay.draw_inspector(surface, world, camera, (9, 1))

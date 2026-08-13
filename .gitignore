@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Tool permission grants accumulate here with absolute, session-specific paths.
+# Nothing in it is project configuration worth sharing.
+.claude/
+
+# Generated, not authored. Rebuild with tools/gen_art.py and tools/make_level.py.
+assets/sprites.png
+levels/*.json
+
+# Screenshot output.
+*.png
+!docs/*.png
