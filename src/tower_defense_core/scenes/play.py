@@ -41,6 +41,18 @@ NUMBER_KEYS = {
     pygame.K_2: 1,
     pygame.K_3: 2,
     pygame.K_4: 3,
+    pygame.K_5: 4,
+    pygame.K_6: 5,
+}
+
+#: Keys that buy a level on one track of the hovered tower. Deliberately not the
+#: number keys, which already mean "pick a tower to build" -- a key that means
+#: two things depending on what the cursor is over is a key that spends gold by
+#: accident.
+TRACK_KEYS = {
+    pygame.K_d: "damage",
+    pygame.K_f: "speed",
+    pygame.K_g: "spread",
 }
 
 
@@ -131,7 +143,11 @@ class PlayScene(Scene):
         if self.hover_tile is None:
             return None
         if event.key == pygame.K_u:
+            # The cheapest track. Still here because it is what a player who has
+            # not read the inspector reaches for.
             self._queue(command.upgrade(self.hover_tile))
+        elif event.key in TRACK_KEYS:
+            self._queue(command.upgrade(self.hover_tile, TRACK_KEYS[event.key]))
         elif event.key == pygame.K_s:
             self._queue(command.sell(self.hover_tile))
         elif event.key == pygame.K_t:
@@ -153,6 +169,9 @@ class PlayScene(Scene):
             self.selected = card
             return
 
+        if button == 1 and self._clicked_upgrade_row(sx, sy):
+            return
+
         tile = self._tile_under(window_pos)
         if tile is None:
             return
@@ -166,6 +185,25 @@ class PlayScene(Scene):
                 self._queue(command.upgrade(tile))
             elif self.selected:
                 self._queue(command.build(tile, self.selected))
+
+    def _clicked_upgrade_row(self, sx: int, sy: int) -> bool:
+        """Buy a track if the click landed on one of the inspector's rows.
+
+        Tested against `self.hover_tile` because that is the tower the panel on
+        screen belongs to -- the panel is drawn *beside* its tile, so the tile
+        under the cursor at that moment is somebody else's.
+        """
+        if self.hover_tile is None or self.run.is_over:
+            return False
+        if self.run.world.tower_at(self.hover_tile) is None:
+            return False
+
+        rows = build_overlay.track_rows(self.camera, self.hover_tile)
+        for track, rect in rows.items():
+            if rect.collidepoint(sx, sy):
+                self._queue(command.upgrade(self.hover_tile, track))
+                return True
+        return False
 
     def _to_internal(self, window_pos: tuple[int, int]) -> tuple[int, int]:
         window = pygame.display.get_surface()
@@ -248,7 +286,11 @@ class PlayScene(Scene):
         if self.hover_tile is None or self.run.is_over:
             return
         if world.tower_at(self.hover_tile) is not None:
-            build_overlay.draw_inspector(surface, world, camera, self.hover_tile)
+            # The *unshaken* camera, unlike everything else drawn this frame.
+            # The inspector's rows are buttons, and a button that moves between
+            # being seen and being clicked is a button that spends gold on the
+            # wrong track.
+            build_overlay.draw_inspector(surface, world, self.camera, self.hover_tile)
         elif self.selected and self.selected in self.tower_types:
             build_overlay.draw_ghost(
                 surface, world, camera, self.hover_tile, self.tower_types[self.selected]

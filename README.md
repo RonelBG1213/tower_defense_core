@@ -1,8 +1,9 @@
 # Tower Defense Core
 
 Fixed-path tower defense. Creeps walk a road you cannot change; you hold it with
-four towers that fail in different ways. Four maps, lives carrying between them,
-and the Warden at the end.
+six towers that fail in different ways, each upgradeable along three tracks you
+choose between. Twenty stages, lives carrying between them, and the Warden at
+the end.
 
 Python 3.14 + pygame-ce. No engine, no build step.
 
@@ -29,25 +30,28 @@ max rather than a search; a leak is exactly `distance >= route.length`; and two
 creeps released N ticks apart stay N ticks apart forever, which is what makes a
 wave schedule mean anything.
 
-**The route is traced out of the map picture, not stored beside it.** A map is a
-grid of characters you can proofread by eye, and `core/path.py` walks S→X at load
-time to produce the waypoints. A branch, a gap, two spawns or a stranded corridor
-are all refused with the tile coordinates in the message. Storing the waypoints
-alongside the picture would be faster to load and would eventually be a lie.
+**The route is traced out of the stage picture, not stored beside it.** A stage
+is a grid of characters you can proofread by eye, and `core/path.py` walks S→X at
+load time to produce the waypoints. A branch, a gap, two spawns or a stranded
+corridor are all refused with the tile coordinates in the message. Storing the
+waypoints alongside the picture would be faster to load and would eventually be a
+lie.
+
+Stage 3, exactly as `levels/stage03.json` holds it:
 
 ```
 ##############################
-#..,,,,,,,,,,,,,,,,,,,,,,,,T.#     #  rock (scenery)
-#.T,..T...T...T...T...T...,..#     .  grass
-#..,............######....,..#     ,  path
-#..,..........T.......T...,..#     T  build plot
-#..,...,,,,,,,,,,,,,,,,,,,,..#     S  spawn
-#..,T.T,..T.......T.......T..#     X  goal
-#..,...,.....T.......T.......#
-#..,...,,,,,,,,,,,,,,,,,,,,,,X
-#.T,.....T.......T.......T...#
-#T.,.........................#
-S,,,........########.........#
+#####........................#     #  rock (scenery)
+#####...T.....T.....T........#     .  grass
+#.......,,,,,,,,,,,,,,,......#     ,  path
+#.......,..T.....T....,T.....#     T  build plot
+#.......,.............,......#     S  spawn
+#.......,T............,..###.#     X  goal
+#.......,............T,..###.#
+#.......,.............,...T..#
+#..T...T,.............,,,,,,,X
+S,,,,,,,,..............T.....#
+#.....T......................#
 ##############################
 ```
 
@@ -58,16 +62,18 @@ defense as a list of commands, and `tools/balance.py`'s bots go through exactly
 the code path a click does — so a bot cannot build off a plot or spend gold it
 does not have.
 
-## The four towers
+## The six towers
 
 The interest is entirely in how they fail.
 
 | | | fails against |
 | --- | --- | --- |
-| **Arrow** | cheap, fast, single target | armour. 4 damage into armour 7 is the 1-damage floor |
-| **Cannon** | splash at full strength inside its radius | runners — long cooldown, slow shells, it whiffs |
-| **Frost** | barely hurts; the slow is the product | the warded, which is immune |
-| **Tesla** | hitscan, heavily piercing | its own price and cadence — it cannot also answer a swarm |
+| **Arrow** 18 | cheap, fast, single target | armour. 4 damage into armour 7 is the 1-damage floor |
+| **Cannon** 34 | splash at full strength inside its radius | runners — long cooldown, slow shells, it whiffs |
+| **Ice** 26 | barely hurts; the slow is the product | the warded, which is immune |
+| **Poison** 40 | a wound armour cannot stop | runners, which reach the goal before it finishes them, and shields, which blunt it |
+| **Laser** 55 | hitscan, heavily piercing | its own price and cadence — it cannot also answer a swarm |
+| **Chaos** 78 | every shot is a different one of the other four | being the tower you need on the tick you need it |
 
 **The 1-damage floor is the most important number in the game.** Remove it and
 armour makes creeps flatly invulnerable to whole towers; make it a percentage
@@ -75,30 +81,75 @@ and every tower becomes a slightly worse version of every other. Because it is a
 flat floor, armour changes *which* tower you want rather than only how fast it
 kills.
 
-Slows refresh rather than stack — the strongest wins and its duration is
-extended. Two frost towers buy coverage and time, never a deeper freeze,
-because four cheap ones that multiply are an off switch rather than a defense.
+**Poison is the one thing that does not go through the armour step at all**, and
+that is what it is *for* rather than an exemption bolted onto it: it is a wound
+rather than an impact, so plate does nothing about it and a shield — a field over
+the whole creep — still does. It is the cheap answer to a brute and no answer at
+all to a runner, which walks the rest of the road while the dose is still
+working.
+
+Slows and wounds both **refresh rather than stack** — the strongest wins and its
+duration is extended. Two ice towers buy coverage and time, never a deeper
+freeze; two poison towers buy a longer wound, never a faster one. Four cheap
+ones that multiplied would be an off switch rather than a defense.
+
+**Chaos rotates instead of choosing.** Its shot cycles blast → lance → chill →
+plague, one mode per bullet, indexed by a counter the tower keeps itself. Not the
+rng: the sim consults that for nothing at all, and a wave that sometimes leaks
+teaches nothing. Chaos is unpredictable to *plan around* and perfectly
+reproducible to replay, which is the only kind of chaos a puzzle can afford.
+
+## The three upgrade tracks
+
+A tower is a base plus three tracks, and buying is a choice rather than a rung:
+
+| | buys | costs |
+| --- | --- | --- |
+| **`D` damage** | whatever this tower's damage *is* — the number for an arrow, the slow for the ice, the wound for the poison — and a little range with it | rises steeply |
+| **`F` fire rate** | cooldown, and nothing else | the cheapest first step on most towers |
+| **`G` spread** | a second and third bullet, each at a *different* creep | dearest, and the laser sells only one level of it |
+
+Three rules hold this up, and each is checked in `tests/test_towers.py` rather
+than trusted, because each fails silently:
+
+**An upgrade level is a stat table, never a multiplier.** Every level in
+`data/towers.json` spells out the absolute numbers it sets. Multipliers make a
+level's worth depend on what came before it, and let a rebalance quietly produce
+an upgrade that is worse than the thing below it.
+
+**Tracks own disjoint fields.** No two tracks of one tower write the same stat,
+so the order they are applied in cannot matter — and two towers with the same
+levels bought in a different order are the same weapon.
+
+**Spread doubles up rather than wasting a bullet.** A three-shot tower with one
+creep in range puts all three into it. An upgrade that is sometimes a downgrade
+is a trap rather than a choice.
 
 ## What attacks it
 
 | | asks |
 | --- | --- |
-| **Runner** | can your towers hit anything fast? Frost is the honest answer, not more damage |
+| **Runner** | can your towers hit anything fast? Ice is the honest answer, not more damage |
 | **Grunt** | the baseline everything else is described against |
-| **Swarm** | twenty at once — what makes the cannon worth its cost |
-| **Brute** | armour 7. Arrows bounce; the tesla's pierce is the answer |
-| **Warded** | immune to frost. The counter to the counter |
+| **Swarm** | twenty at once — what makes the cannon, and the spread track, worth their cost |
+| **Brute** | armour 7. Arrows bounce; pierce or poison is the answer |
+| **Warded** | immune to the ice. The counter to the counter — and pointedly *not* immune to poison, or it would have no answer at all |
 | **Warlord** | shields every 300 ticks for 120 of them, taking a third. It starts *on cooldown*, so the fight opens with a window you can hurt it in, and the rhythm from then on is five seconds of shield and five of opening. Leaking it costs five lives |
 
 ### The campaign
 
-Four maps. **Lives carry, gold does not.** That one asymmetry is the whole
-progression system: carrying lives makes the campaign a single arc, so a wave you
-nearly leaked on map one is still with you at the Warden; resetting gold means
-every map opens cold and a fortune banked on an easy map cannot trivialise a hard
-one. Clearing a map refunds three lives, capped at what you started with.
+Twenty stages in four acts: 1–5 teach, 6–10 stretch the economy and end on the
+first warlord, 11–15 crowd the board, 16–20 ask for everything at once. Stage 20
+sends two warlords behind an escort.
 
-`R` starts a new campaign, never a new map.
+**Lives carry, gold does not.** That one asymmetry is the whole progression
+system: carrying lives makes the campaign a single arc, so a wave you nearly
+leaked on stage one is still with you at the Warden; resetting gold means every
+stage opens cold and a fortune banked on an easy stage cannot trivialise a hard
+one. Clearing a stage refunds **one** life, capped at what you started with —
+three was right for four maps and would refill the bar after every one of twenty.
+
+`R` starts a new campaign, never a new stage.
 
 ## Setup
 
@@ -108,11 +159,11 @@ python -m venv .venv
 # .venv/bin/python -m pip install -r requirements.txt     # macOS / Linux
 ```
 
-The art and the maps are both generated, not committed. Build them once:
+The art and the stages are both generated, not committed. Build them once:
 
 ```sh
 .venv/Scripts/python tools/gen_art.py       # assets/sprites.png
-.venv/Scripts/python tools/make_level.py    # levels/map1..4.json + campaign.json
+.venv/Scripts/python tools/make_level.py    # levels/stage01..20.json + campaign.json
 ```
 
 > **Use `pygame-ce`, not `pygame`.** On Python 3.14 the classic `pygame` package
@@ -126,26 +177,32 @@ The art and the maps are both generated, not committed. Build them once:
 | Command | What it does |
 | --- | --- |
 | `python main.py` | Play |
-| `python main.py --map 4` | Jump to a map. For tuning: you arrive at that map's own lives, so it is not the game a campaign gives you |
+| `python main.py --map 12` | Jump to a stage. For tuning: you arrive at that stage's own lives, so it is not the game a campaign gives you |
 | `python main.py --watch` | Let the reference bot play it, through the same commands you would issue |
 | `python main.py --no-effects` | Damage numbers and shake off. The game must play identically |
 | `python main.py --smoke` | Pixel-fidelity check: every sprite must upscale with hard edges |
-| `python -m pytest` | Full suite, headless, no window |
+| `python -m pytest` | Full suite, headless, no window. About two minutes — most of it is `test_playthrough.py` playing whole campaigns |
+| `python -m pytest -m "not slow"` | Everything except those, in about three seconds |
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| `1`–`4`, or click a card | Pick a tower |
+| `1`–`6`, or click a card | Pick a tower |
 | Left click a plot | Build it |
-| Left click a tower | Upgrade it |
-| Right click, or `S` | Sell — 60% of everything sunk in |
+| `D` / `F` / `G` | On the tower under the cursor: buy damage, fire rate, spread |
+| Click a row in its panel | The same three, for a hand already on the mouse |
+| Left click a tower | Buy whichever of the three is cheapest |
+| Right click, or `S` | Sell — 60% of everything sunk in, across every track |
 | `T` | Cycle that tower's targeting: first / last / closest / strongest |
 | Space | Call the next wave in early. It pays, by the second, capped at 25 |
 | `P` pause · `R` restart the campaign · `Esc` menu |
 
 Hover a plot to see what a tower would cover — the ring highlights the *stretch
 of road* inside it, which is the only number a placement is really judged on.
+Hover a tower instead and the panel lists all three prices at once, because
+choosing between them is the decision and a menu you have to page through is not
+a choice you can make during a wave.
 
 ## Layout
 
@@ -156,8 +213,8 @@ src/tower_defense_core/
   render/   atlas, camera, renderer, HUD, build overlay, effects
   scenes/   menu, play, smoke
 data/       towers.json, creeps.json   -- content, not code
-levels/     map1..4.json, campaign.json
-tools/      art generator, map builder, balance, headless screenshots
+levels/     stage01..20.json, campaign.json
+tools/      art generator, stage builder, balance, headless screenshots
 ```
 
 `game/sim.py` is the heart of it: one function that advances the world by one
@@ -183,8 +240,10 @@ player never saw arrive.
 **The feel pass cannot change a wave.** Screenshake, damage numbers and sparks
 live in `render/effects.py`, fed by events the sim emits and never reads back,
 ticking on the renderer's own clock and using their own rng. `tests/test_effects.py`
-runs the same scripted map with effects on and off and demands the two come out
-identical.
+runs the same scripted stage with effects on and off and demands the two come out
+identical. The one deliberate exception is the inspector panel, which is drawn
+from the *unshaken* camera — its rows are buttons, and a button that moves
+between being seen and being clicked spends gold on the wrong track.
 
 A corollary that bites in practice: **towers fire in tower-id order.** Two towers
 resolving in a different order kill different creeps — the first may finish
@@ -196,51 +255,67 @@ decision rather than whatever the list happened to hold.
 ```sh
 python tools/balance.py
 python tools/balance.py --seeds 16
+python tools/balance.py --stages 11-15    # one act, in a fifth of the time
 ```
 
 Three bots, because they fail independently. A suite of nothing but "must win"
 cannot tell a balanced game from a game with no enemies in it.
 
-| | must | currently (16 seeds) |
+| | must | currently (8 seeds) |
 | --- | --- | --- |
-| **reference** — buys the cheapest improvement, calls waves in when there is nothing left to buy | clear the campaign on every seed | 16/16, ~830s, worst finish 3 of 20 lives |
-| **greedy** — spends everything on arrows, never upgrades | lose | 0/16, dies on map 4 wave 10 |
-| **idle** — builds nothing | lose almost at once | 0/16, dies on map 1 wave 4 |
+| **reference** — buys the cheapest improvement on any track, calls waves in when there is nothing left to buy | clear the campaign on every seed | 8/8, ~3540s, worst finish 10 of 20 lives |
+| **greedy** — spends everything on arrows, never upgrades | lose | 0/8, dies on stage 8 wave 4 |
+| **idle** — builds nothing | lose almost at once | 0/8, dies on stage 1 wave 4, 56s in |
 
 Two scopes, because they also fail independently: a campaign can be unwinnable
-while every map is fine alone (the heal is too small), and every map can be fine
-while the campaign never gets tense (the heal is too large). Every map is
-currently 16/16 standalone. `tests/test_playthrough.py` pins all of it at a
-lower seed count.
+while every stage is fine alone (the heal is too small), and every stage can be
+fine while the campaign never gets tense (the heal is too large). Every stage is
+currently 8/8 standalone. `tests/test_playthrough.py` pins all of it — two whole
+campaigns, plus all twenty stages standalone at one seed each.
+
+A whole campaign is roughly a quarter of a million ticks, which is why
+`autoplay.play`'s stuck-detector had to be raised: a limit calibrated for four
+maps reports a perfectly healthy twenty-stage run as a bug.
 
 **A seed varies the bot, not the game.** The sim consults its rng for nothing —
-no damage variance, no spawn jitter — so a map plus a list of commands always
-resolves the same way. That is deliberate: a tower defense is a puzzle, and a
-wave that sometimes leaks teaches nothing. But it means one bot over sixteen
-seeds would measure the same run sixteen times, so the seed goes to the bot
-instead, shifting its opening build and its plot choices. "Sixteen seeds cleared
-the campaign" means sixteen different ordinary defenses held.
+no damage variance, no spawn jitter, and a chaos tower's rotation comes from a
+counter it keeps itself — so a stage plus a list of commands always resolves the
+same way. That is deliberate: a tower defense is a puzzle, and a wave that
+sometimes leaks teaches nothing. But it means one bot over eight seeds would
+measure the same run eight times, so the seed goes to the bot instead, shifting
+its opening build and its plot choices. "Eight seeds cleared the campaign" means
+eight different ordinary defenses held.
 
-**Three findings worth knowing before you tune anything.**
+**Four findings worth knowing before you tune anything.**
 
 *Filling the board before upgrading is the wrong policy, and it took the tool to
 show it.* The reference bot originally bought a tower on every free plot before
 improving any of them, on the reasoning that a second tower beats a better first
-one. It does — early. But it made the bot **lose more often on maps with more
-plots**: twenty tier-1 towers and never a tier-3 tesla, which is the only thing
-that kills a warlord. More board was strictly worse, which is the shape of result
-that means the policy is wrong rather than the game. Buying the cheapest
-improvement fixes it with no threshold to pick: early on a new arrow (18)
-undercuts every upgrade so the board fills; later the list reaches a tesla (55)
-while an arrow upgrade is 26, so the money goes into depth. The crossover falls
-out of the price list.
+one. It does — early. But it made the bot **lose more often on stages with more
+plots**: twenty unimproved towers and never a laser that could pierce, which is
+the only thing that kills a warlord. More board was strictly worse, which is the
+shape of result that means the policy is wrong rather than the game. Buying the
+cheapest improvement fixes it with no threshold to pick: early on a new arrow
+(18) undercuts every upgrade so the board fills; later the list reaches a laser
+(55) while an arrow's first speed level is 20, so the money goes into depth. The
+crossover falls out of the price list.
 
-*Every map must open able to afford two towers.* Gold does not carry, so every
-map starts cold. One reference seed in eight opened map 1 with a lone tesla —
-55 of its 75 gold — faced wave 1 with a single turret and bled eleven lives for
-it. That leak was caused by the price list, not by anything a player did.
-`tools/make_level.py` now refuses to write a map whose purse cannot cover the
-dearest tower plus the cheapest.
+*Every stage must open able to afford the dearest tower and two cheap ones.* Gold
+does not carry, so every stage starts cold. The rule used to be "the dearest plus
+the cheapest", and that was enough while the dearest was the 55-gold laser. With a
+78-gold chaos tower on the palette it stopped being enough: the reference seeds
+whose shopping list happened to open a stage with a chaos bought one turret and
+one arrow, held nothing, and **lost whole campaigns in the first act** — on
+stages that every one of them cleared standalone. The purse, not the stage, was
+the bug. `tools/make_level.py` refuses to write a stage that cannot cover
+`dearest + 2 × cheapest`.
+
+*A price list that only ever sells one track is not three tracks.* The reference
+bot buys purely on price and never asks whether damage would help more than
+cadence here, so which tracks it ends a campaign holding is a statement about the
+**prices** rather than about the bot. `test_the_reference_bot_buys_more_than_one_kind_of_upgrade`
+pins it: if a whole campaign of blind cheapest-first buying only ever reaches one
+track, the other two are decoration.
 
 *Reach for creep count and wave spacing first when a bracket breaks*, then tower
 cost, then damage. An enemy that dies before it gets near applies no pressure
@@ -256,17 +331,30 @@ The numbers are data. To make brutes fairer, drop their armour in
 "brute": { "hp": 140, "speed": 0.30, "armour": 7, "bounty": 10 }
 ```
 
-To add a creep, append to `data/creeps.json`, add its sprite name to
+A tower is `cost` + `base` + `upgrades`, and every upgrade level names the
+absolute stats it sets. To make the arrow's spread reachable, drop one number:
+
+```json
+"spread": [ { "cost": 44, "shots": 2 }, { "cost": 80, "shots": 3 } ]
+```
+
+To add a creep or a tower, append to the JSON, add its sprite name to
 `SPRITE_ORDER` in `config.py`, paint it in `tools/gen_art.py`, and regenerate.
 `tests/test_atlas.py` fails if the data and the art disagree about which sprites
 exist — in both directions, because a painter with no slot is a sprite that
-never appears at all.
+never appears at all. A new tower also needs a slot in `hud.CARD_ORDER`, and
+`test_every_shipped_tower_has_a_card` will say so.
 
-Maps are described in `tools/make_level.py` as a route of corner tiles plus a
-plot stride. **Plot stride is the first dial for a map that is too easy** —
-higher means a sparser board. Everything written goes through
-`Level.problems()`, so a branching route or a wave naming a creep that does not
-exist fails the tool rather than the game.
+**Stages are a shape plus a number.** `tools/make_level.py` holds twenty routes
+of corner tiles and a plot stride; the waves come out of `stage_waves`, a curve
+rather than a list. That split is deliberate: twenty stages of hand-written waves
+is two hundred numbers nobody can keep consistent, and the twelfth stage ends up
+easier than the eighth with no way to notice. Retuning the whole campaign is
+`BESTIARY`'s growth rates, `waves_in_stage`, and `stage_gold`. **Plot stride is
+still the first dial for a single stage that is too easy** — higher means a
+sparser board. Everything written goes through `Level.problems()`, so a branching
+route or a wave naming a creep that does not exist fails the tool rather than the
+game.
 
 Targeting policies are code, not data — `game/targeting.py` has four, each about
 five lines. A new one is an entry in `POLICIES` plus a name in the JSON.
@@ -275,10 +363,10 @@ five lines. A new one is an entry in `POLICIES` plus a name in the JSON.
 
 ```sh
 python tools/gen_art.py                              # rebuild assets/sprites.png
-python tools/make_level.py                           # rebuild the four maps
+python tools/make_level.py                           # rebuild the twenty stages
 python tools/balance.py                              # where the game sits
 python tools/screenshot.py play out.png              # render a scene headlessly
-python tools/screenshot.py play out.png --map 4 --ticks 19600 --hover 8,5
+python tools/screenshot.py play out.png --map 12 --ticks 5000 --hover 10,2
 ```
 
 ## Known limits
@@ -289,9 +377,15 @@ python tools/screenshot.py play out.png --map 4 --ticks 19600 --hover 8,5
 - **No maze building.** Towers sit on plots and never block the route, so there
   is no runtime pathfinding at all. Adding it means A* in `core/` and a repath
   for every live creep on every build — roughly doubling the core.
-- **No level editor.** `tools/make_level.py` turns four short descriptions into
+- **No level editor.** `tools/make_level.py` turns twenty short descriptions into
   validated grids. An editor is half a project on its own; a script is the
-  honest trade for four maps.
+  honest trade at this scale — though twenty stages is roughly where the trade
+  starts to feel like one, and the routes are the part still written by hand.
+- **The stages are a curve, not twenty authored fights.** Every stage's waves
+  come from one function of the stage number, so no stage has a set piece of its
+  own beyond which creeps happen to be unlocked and where its road bends. It
+  makes the campaign consistent and re-tunable; it also means stage 14 is not
+  *about* anything the way a hand-built one could be.
 - **The bots are not players.** They have perfect information, no sense of which
   plots cover the most road, and no reaction to what a wave is made of. Their
   numbers are a bracket the game must sit inside, not a verdict on how it plays.
@@ -304,9 +398,12 @@ python tools/screenshot.py play out.png --map 4 --ticks 19600 --hover 8,5
   `assets/sprites.png` with a PNG of the same cell layout to swap in real art.
 - **No sound.** Nothing here would have to change to add it; hits already emit
   events carrying everything a cue would need.
-- **Upgrades only go up.** A tier is read wholesale rather than derived, so
-  nothing arithmetically stops a tier 2 being worse than a tier 1 — it is
-  checked against the data in `tests/test_towers.py` instead.
+- **Upgrades only go up.** A level is a table of absolute stats rather than a
+  multiplier, so nothing arithmetically stops level 2 being worse than level 1 —
+  it is checked against the data in `tests/test_towers.py` instead, per track.
+- **You cannot refund one track.** Selling returns 60% of everything sunk into a
+  tower and there is no way to undo a single level, so a spread bought in front
+  of the wrong wave is sunk cost until the whole turret goes.
 - **One command per tick.** A player cannot click twice in a sixtieth of a
   second, and allowing a batch would let a bot sell and rebuild the whole board
   between two creeps.

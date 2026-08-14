@@ -30,7 +30,7 @@ from ..core.spatial import SpatialHash
 from ..core.vec2 import Vec2
 from .creeps import Creep, CreepType, spawn
 from .events import Event
-from .towers import Tier, Tower, TowerType, build as build_tower
+from .towers import Stats, Tower, TowerType, build as build_tower
 from .waves import Schedule
 
 #: Ticks of quiet before a wave releases itself. Long enough to spend a wave's
@@ -61,11 +61,12 @@ class Projectile:
     #: the target lives, then frozen.
     aim: Vec2
     speed: float
-    #: The tier that fired it, carried whole rather than copied field by field.
-    #: A shell in flight when its tower is sold or upgraded still lands as the
-    #: shot that was paid for, which is both fairer and simpler than looking the
-    #: tower back up.
-    tier: Tier
+    #: The resolved shot that fired it, carried whole rather than copied field
+    #: by field. A shell in flight when its tower is sold or upgraded still
+    #: lands as the shot that was paid for, which is both fairer and simpler
+    #: than looking the tower back up -- and for a chaos tower it is the only
+    #: way to know which of its modes this particular shell was.
+    stats: Stats
     ticks_left: int
     sprite: str = "bolt"
 
@@ -214,8 +215,14 @@ class World:
         self.towers.remove(tower)
         self.towers_by_tile.pop(tower.tile, None)
 
-    def launch(self, tower: Tower, target: Creep) -> None:
-        tier = tower.tier
+    def launch(self, tower: Tower, target: Creep, stats: Stats | None = None) -> None:
+        """Put one bullet in the air.
+
+        `stats` is passed in rather than read off the tower because a volley's
+        bullets are not necessarily the same shot -- a chaos tower's second
+        bullet is a different mode from its first.
+        """
+        shot = stats if stats is not None else tower.stats_for_shot(0)
         self.projectiles.append(
             Projectile(
                 id=self.take_id(),
@@ -226,10 +233,10 @@ class World:
                 # muzzle is what makes the shot read as coming from the turret.
                 pos=tower.pos,
                 aim=target.world_pos,
-                speed=tier.projectile_speed,
-                tier=tier,
-                ticks_left=tier.projectile_lifetime,
-                sprite=tier.projectile_sprite,
+                speed=shot.projectile_speed,
+                stats=shot,
+                ticks_left=shot.projectile_lifetime,
+                sprite=shot.projectile_sprite,
             )
         )
 

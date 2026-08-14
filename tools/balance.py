@@ -15,6 +15,7 @@ large). Both are printed.
 
     python tools/balance.py
     python tools/balance.py --seeds 24
+    python tools/balance.py --stages 11-15     # one act, in a fifth of the time
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ def summarise(label: str, results: list[Result], seeds: int) -> str:
         detail += f"  worst finish {min(r.lives_left for r in results if r.won)} lives"
     if wins < len(results):
         # Where the losses died is the interesting number -- falling over on
-        # map 4 wave 9 is a very different game from map 1 wave 2.
+        # stage 18 wave 9 is a very different game from stage 1 wave 2.
         losses = [r for r in results if not r.won]
         worst = max(losses, key=lambda r: (r.reached_map, r.reached_wave))
         detail += f"  furthest loss map {worst.reached_map} wave {worst.reached_wave}"
@@ -114,11 +115,34 @@ def single_maps(campaign: Campaign, towers, creeps, seeds: int) -> list[tuple[st
     return rows
 
 
+def slice_campaign(campaign: Campaign, spec: str) -> Campaign:
+    """`11-15` or `7` -- the stages to sweep, 1-based and inclusive.
+
+    Twenty stages at eight seeds is a long sweep, and most tuning is aimed at
+    one act. The slice is played as a campaign in its own right, so the lives
+    carried into stage 11 are the ones stage 11 issues rather than whatever ten
+    stages of damage would have left -- exactly the caveat `--map` carries, and
+    worth the same suspicion.
+    """
+    first, _, last = spec.partition("-")
+    start = int(first) - 1
+    stop = int(last) if last else int(first)
+    chosen = campaign.maps[start:stop]
+    if not chosen:
+        raise ValueError(f"--stages {spec} selects nothing of {len(campaign)} stages")
+    return Campaign(maps=chosen, heal_per_map=campaign.heal_per_map)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Where the game sits")
     parser.add_argument("--seeds", type=int, default=DEFAULT_SEEDS)
     parser.add_argument(
-        "--quiet", action="store_true", help="brackets only, skip the per-map table"
+        "--quiet", action="store_true", help="brackets only, skip the per-stage table"
+    )
+    parser.add_argument(
+        "--stages",
+        help="sweep only these stages, e.g. 11-15. Played as a campaign of their "
+        "own, so the carry-over is not the one a full run would give you",
     )
     args = parser.parse_args(argv)
 
@@ -128,11 +152,19 @@ def main(argv=None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
+    if args.stages:
+        try:
+            campaign = slice_campaign(campaign, args.stages)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
     towers = load_towers(config.TOWERS_DATA)
     creeps = load_creeps(config.CREEPS_DATA)
     seeds = args.seeds
 
-    print(f"{len(campaign)} maps, {seeds} seeds each\n")
+    scope = f" ({args.stages})" if args.stages else ""
+    print(f"{len(campaign)} stages{scope}, {seeds} seeds each\n")
 
     print("whole campaign, lives carrying")
     reference = sweep(campaign, towers, creeps, autoplay.Reference, seeds)
@@ -146,7 +178,7 @@ def main(argv=None) -> int:
     print(summarise("idle", idle, seeds), "  <- must be", f"0/{seeds}")
 
     if not args.quiet:
-        print("\neach map alone, entered at full lives")
+        print("\neach stage alone, entered at full lives")
         for name, wins in single_maps(campaign, towers, creeps, seeds):
             flag = "" if wins == seeds else "   <- FAILS"
             print(f"  {name:<20} {wins}/{seeds}{flag}")
@@ -161,6 +193,17 @@ def main(argv=None) -> int:
         failures.append("the idle bot won -- something is wrong with the waves")
 
     print()
+    if failures and args.stages:
+        # The brackets are claims about the *whole* campaign. A slice of the
+        # early acts is supposed to be survivable with a wall of arrows -- that
+        # is what "arrows carry you a long way and then stop" means -- so say so
+        # rather than reporting the design working as a broken bracket.
+        print(f"on stages {args.stages} only, which the brackets do not describe:")
+        for failure in failures:
+            print(f"  - {failure}")
+        print("\nRun without --stages before believing any of it.")
+        return 1
+
     if failures:
         print("BRACKET BROKEN:")
         for failure in failures:

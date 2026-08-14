@@ -43,9 +43,9 @@ def _closest(creep: Creep, origin: Vec2) -> tuple:
 
 
 def _strongest(creep: Creep, origin: Vec2) -> tuple:
-    """Most health remaining. What a cannon or a tesla wants -- an expensive slow
+    """Most health remaining. What a cannon or a laser wants -- an expensive slow
     shot spent on a swarm creep that a passing arrow would have killed is the
-    single most common way to waste a tesla."""
+    single most common way to waste a laser."""
     return (-creep.hp, -creep.distance, creep.id)
 
 
@@ -72,8 +72,8 @@ def next_policy(name: str) -> str:
     return POLICY_ORDER[(index + 1) % len(POLICY_ORDER)]
 
 
-def acquire(tower: Tower, candidates: Iterable[Creep]) -> Creep | None:
-    """The creep this tower should shoot, or None if nothing is in range.
+def acquire_many(tower: Tower, candidates: Iterable[Creep], count: int) -> list[Creep]:
+    """The best `count` creeps this tower could shoot, best first.
 
     `candidates` is a broadphase result -- possibly containing creeps out of
     range, possibly containing dead ones -- so both are filtered here rather
@@ -83,6 +83,11 @@ def acquire(tower: Tower, candidates: Iterable[Creep]) -> Creep | None:
     stamped on this tick. Reading it here rather than calling `route.point_at`
     is what keeps the cost one lookup per creep instead of one per tower per
     creep -- and it is why targeting must run after movement, never before.
+
+    A spread tower asks for several and gets *distinct* creeps, ranked by the
+    same policy that would have chosen its single target. Ranking them rather
+    than picking a second one at random is what makes spread readable: the
+    bullets go to the creeps you would have shot next anyway.
     """
     policy = POLICIES.get(tower.target_policy)
     if policy is None:
@@ -97,6 +102,17 @@ def acquire(tower: Tower, candidates: Iterable[Creep]) -> Creep | None:
         for creep in candidates
         if creep.is_alive and tower.in_range(creep.world_pos)
     ]
-    if not in_range:
-        return None
-    return min(in_range, key=lambda creep: policy(creep, tower.pos))
+    if not in_range or count <= 0:
+        return []
+    if count == 1:
+        # The overwhelmingly common case, and a full sort of everything in
+        # range for it would be the most expensive thing in the tick loop.
+        return [min(in_range, key=lambda creep: policy(creep, tower.pos))]
+    in_range.sort(key=lambda creep: policy(creep, tower.pos))
+    return in_range[:count]
+
+
+def acquire(tower: Tower, candidates: Iterable[Creep]) -> Creep | None:
+    """The one creep this tower should shoot, or None if nothing is in range."""
+    best = acquire_many(tower, candidates, 1)
+    return best[0] if best else None

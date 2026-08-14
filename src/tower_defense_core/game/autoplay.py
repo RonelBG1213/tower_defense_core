@@ -39,6 +39,7 @@ import random
 
 from . import command
 from .command import Command
+from .towers import TRACKS
 from .world import World
 
 #: What the reference bot buys, in order, cycling once exhausted. Deliberately a
@@ -48,14 +49,18 @@ from .world import World
 SHOPPING_LIST = (
     "arrow",
     "arrow",
-    "frost",
+    "ice",
     "cannon",
     "arrow",
-    "tesla",
-    "frost",
+    "poison",
+    "laser",
+    "ice",
     "cannon",
-    "tesla",
+    "chaos",
+    "poison",
     "arrow",
+    "laser",
+    "cannon",
 )
 
 #: Gold kept back rather than spent to the last coin. A bot at zero gold cannot
@@ -112,22 +117,22 @@ class Reference(Bot):
     """A competent, unhurried player. Must clear the campaign on every seed.
 
     Its rule is one line: **once the board is not empty, buy whichever is
-    cheaper -- the next tower or the cheapest upgrade.**
+    cheaper -- the next tower or the cheapest upgrade on any track.**
 
     That is worth explaining, because the obvious policy is the wrong one. An
     earlier version filled every plot before upgrading anything, on the
     reasoning that a second tower beats a better version of the first. It does,
     early. But it made the bot *lose more often on maps with more plots*: it
-    spread its gold across twenty tier-1 towers and never reached a tier-3
-    tesla, which is the only thing that kills a warlord. More board was
-    strictly worse, which is the sort of result that means the policy is wrong
-    rather than the game.
+    spread its gold across twenty unimproved towers and never reached a laser
+    that could pierce, which is the only thing that kills a warlord. More board
+    was strictly worse, which is the sort of result that means the policy is
+    wrong rather than the game.
 
     Buying the cheapest improvement fixes it without any tuning: early on a new
     arrow (18) undercuts every upgrade, so the board fills; later the shopping
-    list reaches a tesla (55) while an arrow upgrade is 26, so the money goes
-    into depth instead. The crossover falls out of the prices rather than out of
-    a threshold someone picked.
+    list reaches a laser (55) while an arrow's first speed level is 20, so the
+    money goes into depth instead. The crossover falls out of the prices rather
+    than out of a threshold someone picked.
     """
 
     def __init__(self, seed: int = 0, call_early: bool = True) -> None:
@@ -180,7 +185,7 @@ class Reference(Bot):
             self._bought += 1
             return command.build(plot, tower_id)
 
-        return command.upgrade(upgrade[0])
+        return command.upgrade(upgrade[0], upgrade[2])
 
     def _affordable_build(self, world: World) -> tuple[tuple[int, int], int, str] | None:
         """(plot, cost, tower id) for the next thing on the list, if affordable."""
@@ -199,22 +204,32 @@ class Reference(Bot):
         plot = free[self.rng.randrange(len(free))]
         return (plot, tower_type.build_cost, wanted)
 
-    def _affordable_upgrade(self, world: World) -> tuple[tuple[int, int], int] | None:
-        """(plot, cost) of the cheapest affordable upgrade.
+    def _affordable_upgrade(
+        self, world: World
+    ) -> tuple[tuple[int, int], int, str] | None:
+        """(plot, cost, track) of the cheapest affordable upgrade on any track.
 
-        Cheapest rather than best, and by tower id to break ties: this bot is a
-        floor, not an optimiser, and an upgrade order that depended on list
+        Cheapest rather than best, across every tower *and* every track, with
+        ties broken on tower id and then on `TRACKS` order: this bot is a floor,
+        not an optimiser, and an upgrade order that depended on dict or list
         position would make the balance numbers depend on plot ordering.
+
+        Buying purely by price is also what keeps the three tracks honest. If a
+        bot that never once asks "would damage help more than cadence here?"
+        can still clear the campaign, the tracks are priced as alternatives
+        rather than as one right answer and two traps.
         """
-        candidates = [
-            tower
-            for tower in world.towers
-            if tower.can_upgrade and world.gold >= (tower.upgrade_cost or 0) + RESERVE
-        ]
+        candidates = []
+        for tower in world.towers:
+            for index, track in enumerate(TRACKS):
+                cost = tower.upgrade_cost(track)
+                if cost is None or world.gold < cost + RESERVE:
+                    continue
+                candidates.append((cost, tower.id, index, tower.tile, track))
         if not candidates:
             return None
-        best = min(candidates, key=lambda t: (t.upgrade_cost, t.id))
-        return (best.tile, best.upgrade_cost or 0)
+        cost, _tower_id, _index, tile, track = min(candidates)
+        return (tile, cost, track)
 
     def _can_afford_anything(self, world: World) -> bool:
         return (
@@ -244,12 +259,17 @@ def _first_free_plot(world: World) -> tuple[int, int] | None:
     return free[0] if free else None
 
 
-def play(run, bot: Bot, tick_limit: int = 200_000) -> int:
+def play(run, bot: Bot, tick_limit: int = 600_000) -> int:
     """Drive a `Run` to its conclusion with `bot`. Returns ticks taken.
 
     The limit is a stuck-detector, not a time-out to be tuned: a run that has
     not finished in this many ticks has a bug in it -- a wave that never clears,
     a creep that stopped moving -- and silently returning would hide it.
+
+    It is nonetheless calibrated to the length of the campaign, and has to be:
+    twenty stages of ten-odd waves is comfortably over three hundred thousand
+    ticks played patiently, and a limit set for a four-map campaign reports a
+    perfectly healthy run as a bug.
     """
     for _ in range(tick_limit):
         if run.is_over:

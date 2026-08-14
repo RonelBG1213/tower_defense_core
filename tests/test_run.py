@@ -1,4 +1,4 @@
-"""The campaign layer: four maps, and what carries between them."""
+"""The campaign layer: a run of stages, and what carries between them."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def test_the_reference_bot_fills_the_board_before_upgrading() -> None:
         if run.is_over:
             break
         run.step(bot.decide(run.world))
-        if any(t.tier_index > 0 for t in run.world.towers):
+        if any(t.total_level > 0 for t in run.world.towers):
             assert len(run.world.towers) == plots
             return
     # Not reaching an upgrade is fine on a one-grunt map; the assertion above is

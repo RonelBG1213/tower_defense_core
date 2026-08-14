@@ -9,7 +9,7 @@ feels follows from it:
   something without ending the run;
 * resetting gold means every map is a fresh economy, so a fortune banked on an
   easy map cannot trivialise a hard one, and the tower you must build first is
-  a real decision on all four maps rather than only the first.
+  a real decision on all twenty stages rather than only the first.
 
 Between maps the player is refunded a fixed number of lives (`heal_per_map`),
 which is the dial deciding whether the carry-over is tense or punishing. Too

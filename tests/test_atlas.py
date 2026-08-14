@@ -43,8 +43,7 @@ def test_every_creep_sprite_exists_in_the_order() -> None:
 def test_every_tower_and_projectile_sprite_exists_in_the_order() -> None:
     for tower in load_towers(config.TOWERS_DATA).values():
         assert tower.sprite in config.SPRITE_ORDER, tower.id
-        for index, tier in enumerate(tower.tiers):
-            assert tier.projectile_sprite in config.SPRITE_ORDER, f"{tower.id} tier {index}"
+        assert tower.base.projectile_sprite in config.SPRITE_ORDER, tower.id
 
 
 def test_the_terrain_sprites_the_renderer_needs_all_exist() -> None:

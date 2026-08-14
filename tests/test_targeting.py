@@ -109,3 +109,35 @@ def test_the_policy_cycle_returns_to_where_it_started() -> None:
 
 def test_cycling_from_an_unknown_policy_lands_somewhere_valid() -> None:
     assert next_policy("nonsense") == POLICY_ORDER[0]
+
+
+# --- spread ------------------------------------------------------------------
+def test_acquire_many_returns_distinct_creeps_in_policy_order() -> None:
+    """Spread's bullets go to the creeps the tower would have shot next anyway,
+    which is what makes a spread tower readable rather than scattershot."""
+    from tower_defense_core.game.targeting import acquire_many
+
+    tower = tower_at(40.0, "first")
+    creeps = [creep(1, 10.0, 40.0), creep(2, 30.0, 44.0), creep(3, 20.0, 48.0)]
+
+    picked = acquire_many(tower, creeps, 2)
+    assert [c.id for c in picked] == [2, 3]
+    assert len({c.id for c in picked}) == 2
+
+
+def test_acquire_many_returns_what_it_can_when_asked_for_more() -> None:
+    # The caller doubles the spare bullets up on the best target rather than
+    # dropping them -- see combat.fire_towers.
+    from tower_defense_core.game.targeting import acquire_many
+
+    tower = tower_at(40.0, "first")
+    assert len(acquire_many(tower, [creep(1, 10.0, 40.0)], 3)) == 1
+    assert acquire_many(tower, [], 3) == []
+
+
+def test_acquire_is_acquire_many_of_one() -> None:
+    tower = tower_at(40.0, "first")
+    creeps = [creep(1, 10.0, 40.0), creep(2, 30.0, 44.0)]
+    from tower_defense_core.game.targeting import acquire_many
+
+    assert acquire(tower, creeps) is acquire_many(tower, creeps, 1)[0]

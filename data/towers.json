@@ -2,70 +2,190 @@
   "_comment": [
     "What you build. Keys starting with an underscore are comments.",
     "",
-    "A tower IS its tiers -- upgrading swaps to the next one wholesale rather than",
-    "adding a modifier, so a tier can change what a tower is for and not merely",
-    "how much of it there is. `cost` on tier 0 is the build cost; on later tiers",
-    "it is the cost of that one upgrade step. Selling refunds SELL_REFUND (0.6) of",
-    "everything sunk in.",
+    "A tower is a BASE plus THREE TRACKS. `cost` places one; every upgrade level",
+    "carries its own price and spells out the absolute stats it sets. Levels are",
+    "tables rather than multipliers so a level's worth never depends on what came",
+    "before it, and so a rebalance cannot produce an upgrade that is worse than",
+    "the thing below it.",
+    "",
+    "The tracks own disjoint fields, and test_towers.py fails the build if that",
+    "stops being true:",
+    "  damage  whatever this tower's damage IS -- the number for an arrow, the",
+    "          slow for the ice, the wound for the poison -- plus a little range",
+    "  speed   cooldown, and nothing else",
+    "  spread  shots (one bullet per extra target), plus splash on the cannon",
     "",
     "range is in pixels; a tile is 16. cooldown is ticks between shots at 60/sec.",
     "projectile_speed of 0 means hitscan -- the shot lands the tick it is fired.",
-    "Only the tesla is hitscan, because flight time is what makes a runner",
+    "Only the laser is hitscan, because flight time is what makes a runner",
     "genuinely hard to hit and removing it removes the runner's whole point.",
     "",
-    "pierce is armour ignored. It is the one stat that changes which creeps a",
-    "tower can touch at all, rather than how fast it kills them."
+    "pierce is armour ignored. Poison ignores armour entirely by nature -- it is",
+    "a wound rather than an impact -- but a shield still blunts it.",
+    "",
+    "`cycle` is chaos only: per-shot modes rotated by a counter the tower keeps",
+    "itself, never by the rng. Nothing in the sim is random, and this is not the",
+    "exception."
   ],
 
   "arrow": {
     "name": "Arrow",
     "sprite": "arrow",
-    "blurb": "cheap, fast, one target",
+    "blurb": "cheap, fast",
     "targeting": "first",
-    "_note": "The tower you always open with and never win with alone. No pierce, so armour 4 reduces it to the 1-damage floor and a brute simply walks through a wall of them.",
-    "tiers": [
-      { "cost": 18, "damage": 4,  "range": 56, "cooldown": 26, "projectile_speed": 5.0, "projectile_sprite": "bolt" },
-      { "cost": 26, "damage": 7,  "range": 62, "cooldown": 22, "projectile_speed": 5.5, "projectile_sprite": "bolt" },
-      { "cost": 44, "damage": 11, "range": 70, "cooldown": 18, "projectile_speed": 6.0, "projectile_sprite": "bolt" }
-    ]
+    "cost": 18,
+    "_note": "The tower you always open with and never win with alone. No pierce, so armour 7 reduces it to the 1-damage floor and a brute simply walks through a wall of them. Its spread is the cheapest on the board, which is what makes a swarm survivable before you can afford a cannon.",
+    "base": { "damage": 4, "range": 56, "cooldown": 26, "projectile_speed": 5.0, "projectile_sprite": "bolt" },
+    "upgrades": {
+      "damage": [
+        { "cost": 22, "damage": 7,  "range": 60 },
+        { "cost": 34, "damage": 11, "range": 64 },
+        { "cost": 52, "damage": 16, "range": 70 }
+      ],
+      "speed": [
+        { "cost": 20, "cooldown": 22 },
+        { "cost": 32, "cooldown": 18 },
+        { "cost": 50, "cooldown": 15 }
+      ],
+      "spread": [
+        { "cost": 44, "shots": 2 },
+        { "cost": 80, "shots": 3 }
+      ]
+    }
   },
 
   "cannon": {
     "name": "Cannon",
     "sprite": "cannon",
-    "blurb": "splash, slow, misses fast",
+    "blurb": "splash, slow",
     "targeting": "strongest",
-    "_note": "Splash at full strength inside the radius -- no falloff, because falloff makes a cannon impossible to place deliberately. Long cooldown and slow shells mean it whiffs constantly on runners and shreds a swarm.",
-    "tiers": [
-      { "cost": 34, "damage": 9,  "range": 64, "cooldown": 66, "splash": 20, "projectile_speed": 3.0, "projectile_sprite": "shell" },
-      { "cost": 46, "damage": 15, "range": 70, "cooldown": 60, "splash": 24, "projectile_speed": 3.2, "projectile_sprite": "shell" },
-      { "cost": 72, "damage": 24, "range": 76, "cooldown": 54, "splash": 30, "projectile_speed": 3.5, "projectile_sprite": "shell" }
-    ]
+    "cost": 34,
+    "_note": "Splash at full strength inside the radius -- no falloff, because falloff makes a cannon impossible to place deliberately. Long cooldown and slow shells mean it whiffs constantly on runners and shreds a swarm. Its spread track buys radius before it buys a second shell, so the cheap upgrade is the one that fits what the tower is for.",
+    "base": { "damage": 9, "range": 64, "cooldown": 66, "splash": 20, "projectile_speed": 3.0, "projectile_sprite": "shell" },
+    "upgrades": {
+      "damage": [
+        { "cost": 40, "damage": 15, "range": 68 },
+        { "cost": 60, "damage": 24, "range": 72 },
+        { "cost": 92, "damage": 36, "range": 78 }
+      ],
+      "speed": [
+        { "cost": 34, "cooldown": 60 },
+        { "cost": 52, "cooldown": 54 },
+        { "cost": 78, "cooldown": 48 }
+      ],
+      "spread": [
+        { "cost": 46, "splash": 26 },
+        { "cost": 96, "splash": 32, "shots": 2 }
+      ]
+    }
   },
 
-  "frost": {
-    "name": "Frost",
-    "sprite": "frost",
-    "blurb": "barely hurts, buys time",
+  "ice": {
+    "name": "Ice",
+    "sprite": "ice",
+    "blurb": "barely hurts",
     "targeting": "first",
-    "_note": "Damage is almost an afterthought; the slow is the product. Slows refresh rather than stack, so a second frost tower buys duration and coverage, never a deeper freeze. The warded creep exists to punish building only these.",
-    "tiers": [
-      { "cost": 24, "damage": 1, "range": 48, "cooldown": 40, "slow_factor": 0.55, "slow_ticks": 70, "projectile_speed": 4.0, "projectile_sprite": "shard" },
-      { "cost": 30, "damage": 3, "range": 54, "cooldown": 36, "slow_factor": 0.45, "slow_ticks": 80, "projectile_speed": 4.2, "projectile_sprite": "shard" },
-      { "cost": 52, "damage": 6, "range": 60, "cooldown": 32, "slow_factor": 0.35, "slow_ticks": 95, "projectile_speed": 4.5, "projectile_sprite": "shard" }
-    ]
+    "cost": 26,
+    "_note": "Damage is almost an afterthought; the slow is the product, which is why the slow is what its DAMAGE track buys. Slows refresh rather than stack, so a second ice tower buys duration and coverage, never a deeper freeze. The warded creep exists to punish building only these.",
+    "base": { "damage": 1, "range": 48, "cooldown": 40, "slow_factor": 0.55, "slow_ticks": 70, "projectile_speed": 4.0, "projectile_sprite": "shard" },
+    "upgrades": {
+      "damage": [
+        { "cost": 30, "damage": 3,  "range": 52, "slow_factor": 0.45, "slow_ticks": 80 },
+        { "cost": 48, "damage": 6,  "range": 56, "slow_factor": 0.35, "slow_ticks": 95 },
+        { "cost": 70, "damage": 10, "range": 60, "slow_factor": 0.28, "slow_ticks": 110 }
+      ],
+      "speed": [
+        { "cost": 26, "cooldown": 36 },
+        { "cost": 40, "cooldown": 32 },
+        { "cost": 60, "cooldown": 28 }
+      ],
+      "spread": [
+        { "cost": 50, "shots": 2 },
+        { "cost": 88, "shots": 3 }
+      ]
+    }
   },
 
-  "tesla": {
-    "name": "Tesla",
-    "sprite": "tesla",
-    "blurb": "dear, ignores armour",
+  "poison": {
+    "name": "Poison",
+    "sprite": "poison",
+    "blurb": "wounds armour",
     "targeting": "strongest",
-    "_note": "Hitscan and heavily piercing: the only tower whose damage is not eaten by armour, and therefore the only real answer to brutes and to the warlord. Priced and paced so it cannot also be your answer to a swarm.",
-    "tiers": [
-      { "cost": 55,  "damage": 22, "range": 80, "cooldown": 90, "pierce": 10, "projectile_sprite": "spark" },
-      { "cost": 70,  "damage": 38, "range": 88, "cooldown": 82, "pierce": 14, "projectile_sprite": "spark" },
-      { "cost": 110, "damage": 62, "range": 96, "cooldown": 74, "pierce": 20, "projectile_sprite": "spark" }
-    ]
+    "cost": 40,
+    "_note": "The impact barely registers; the wound does the work, and armour cannot stop it. That makes it the cheap answer to a brute -- and no answer at all to a runner, which reaches the goal long before the poison finishes it. A shield still blunts it, so it cannot solo the warlord either.",
+    "base": { "damage": 2, "range": 60, "cooldown": 70, "poison_damage": 4, "poison_ticks": 180, "poison_interval": 30, "projectile_speed": 3.6, "projectile_sprite": "venom" },
+    "upgrades": {
+      "damage": [
+        { "cost": 38, "damage": 3, "range": 64, "poison_damage": 7,  "poison_ticks": 210 },
+        { "cost": 58, "damage": 5, "range": 68, "poison_damage": 11, "poison_ticks": 240 },
+        { "cost": 88, "damage": 8, "range": 72, "poison_damage": 16, "poison_ticks": 270 }
+      ],
+      "speed": [
+        { "cost": 30, "cooldown": 62 },
+        { "cost": 46, "cooldown": 54 },
+        { "cost": 70, "cooldown": 46 }
+      ],
+      "spread": [
+        { "cost": 52, "shots": 2 },
+        { "cost": 92, "shots": 3 }
+      ]
+    }
+  },
+
+  "laser": {
+    "name": "Laser",
+    "sprite": "laser",
+    "blurb": "dear, pierces",
+    "targeting": "strongest",
+    "cost": 55,
+    "_note": "Hitscan and heavily piercing: the only tower whose damage is not eaten by armour, and therefore the only real answer to a shielded warlord. Priced and paced so it cannot also be your answer to a swarm -- and its one spread level costs nearly a whole second tower, because a beam that never misses should not also hit three things.",
+    "base": { "damage": 22, "range": 80, "cooldown": 90, "pierce": 10, "projectile_sprite": "spark" },
+    "upgrades": {
+      "damage": [
+        { "cost": 62,  "damage": 38, "range": 86, "pierce": 14 },
+        { "cost": 95,  "damage": 62, "range": 92, "pierce": 20 },
+        { "cost": 140, "damage": 92, "range": 98, "pierce": 26 }
+      ],
+      "speed": [
+        { "cost": 48,  "cooldown": 82 },
+        { "cost": 72,  "cooldown": 74 },
+        { "cost": 108, "cooldown": 64 }
+      ],
+      "spread": [
+        { "cost": 96, "shots": 2 }
+      ]
+    }
+  },
+
+  "chaos": {
+    "name": "Chaos",
+    "sprite": "chaos",
+    "blurb": "every shot differs",
+    "targeting": "first",
+    "cost": 78,
+    "_note": "The dearest thing on the board, and the only one you cannot aim. Its shot rotates blast, lance, chill, plague -- so it is a quarter of a cannon, a quarter of a laser, a quarter of an ice tower and a quarter of a poison one, and never the one you need on the tick you need it. The rotation is a counter it keeps itself, so a replay reproduces it exactly. Give it spread and it fires several modes at once.",
+    "base": { "damage": 14, "range": 72, "cooldown": 84, "projectile_speed": 4.4, "projectile_sprite": "rift" },
+    "cycle": [
+      { "_mode": "blast", "splash": 24 },
+      { "_mode": "lance", "pierce": 16 },
+      { "_mode": "chill", "slow_factor": 0.5, "slow_ticks": 70 },
+      { "_mode": "plague", "poison_damage": 8, "poison_ticks": 180, "poison_interval": 30 }
+    ],
+    "upgrades": {
+      "damage": [
+        { "cost": 66,  "damage": 22, "range": 76 },
+        { "cost": 100, "damage": 34, "range": 80 },
+        { "cost": 150, "damage": 50, "range": 86 }
+      ],
+      "speed": [
+        { "cost": 52,  "cooldown": 76 },
+        { "cost": 78,  "cooldown": 66 },
+        { "cost": 116, "cooldown": 56 }
+      ],
+      "spread": [
+        { "cost": 88,  "shots": 2 },
+        { "cost": 150, "shots": 3 }
+      ]
+    }
   }
 }

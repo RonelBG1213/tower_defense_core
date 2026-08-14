@@ -5,8 +5,8 @@ Two kinds of thing live here, and keeping them apart matters:
 * **`CreepType`** is immutable content, loaded from `data/creeps.json`. Tuning
   the game means editing that file, never this one.
 * **`Creep`** is live state -- how far along it is, what it has left, how long
-  the frost has left to bite. One per thing on the board, mutated in place by
-  the sim.
+  the ice has left to bite and how much poison is still in it. One per thing on
+  the board, mutated in place by the sim.
 
 Every duration is in simulation ticks and speed is pixels per tick *along the
 route*, not through space. A creep has no velocity vector and no facing it
@@ -48,8 +48,10 @@ class CreepType:
     #: without a second atlas grid. Whole numbers keep the pixels hard.
     sprite_scale: int = 1
 
-    #: Immune to frost. Expressed as data rather than as a branch in the sim,
-    #: which is what lets a new "resistant" creep exist without touching code.
+    #: Immune to the ice tower's slow. Expressed as data rather than as a branch
+    #: in the sim, which is what lets a new "resistant" creep exist without
+    #: touching code. Poison is deliberately not covered by it -- see
+    #: `apply_poison`.
     slow_immune: bool = False
 
     # --- boss only -----------------------------------------------------------
@@ -120,11 +122,24 @@ class Creep:
     #: yourself; write `distance` and let the sim resolve it.
     world_pos: Vec2 = ZERO
 
-    #: Ticks of slow left, and how hard. Refreshed by a new frost hit rather
-    #: than added to: two frost towers make a creep slow for longer, not slower,
+    #: Ticks of slow left, and how hard. Refreshed by a new ice hit rather
+    #: than added to: two ice towers make a creep slow for longer, not slower,
     #: which stops a wall of them freezing the board solid.
     slow_ticks: int = 0
     slow_factor: float = 1.0
+
+    #: Poison left in it: how long, how hard, how often, and how long until the
+    #: next dose lands. Refreshed by the strongest rather than stacked, for the
+    #: same reason the slow is -- see `apply_poison`.
+    poison_ticks: int = 0
+    poison_damage: int = 0
+    poison_interval: int = 30
+    #: Ticks until the next dose. Counted down separately from `poison_ticks`
+    #: so a refresh extends the wound without re-rolling when it next bites.
+    poison_next: int = 0
+    #: Which tower gets the credit -- the bounty is paid to the world either
+    #: way, but a kill event that names nothing cannot be shown.
+    poison_source: int | None = None
 
     #: Boss only. `shield_cooldown` counts down to the next shield going up.
     shield_ticks: int = 0
@@ -144,6 +159,10 @@ class Creep:
         return self.slow_ticks > 0
 
     @property
+    def is_poisoned(self) -> bool:
+        return self.poison_ticks > 0 and self.poison_damage > 0
+
+    @property
     def is_shielded(self) -> bool:
         return self.shield_ticks > 0
 
@@ -161,10 +180,10 @@ class Creep:
         return max(0.0, min(1.0, self.hp / self.type.hp))
 
     def apply_slow(self, factor: float, ticks: int) -> None:
-        """Take a frost hit.
+        """Take an ice hit.
 
         The *strongest* slow wins and its duration is refreshed, rather than the
-        two multiplying. Stacking multiplicatively would let four cheap frost
+        two multiplying. Stacking multiplicatively would let four cheap ice
         towers pin a wave in place forever, which is not a defense so much as an
         off switch.
         """
@@ -173,6 +192,38 @@ class Creep:
         if factor < self.slow_factor or self.slow_ticks <= 0:
             self.slow_factor = factor
         self.slow_ticks = max(self.slow_ticks, ticks)
+
+    def apply_poison(
+        self, damage: int, ticks: int, interval: int, source: int | None = None
+    ) -> None:
+        """Take a poison hit.
+
+        The *strongest* dose wins and its duration is refreshed, exactly as the
+        slow does and for exactly the same reason: doses that added up would
+        make four cheap poison towers a delete button on anything slow enough to
+        stand in front of them, which is not a defense so much as an off switch.
+
+        Unlike the slow there is no immunity to it -- the warded creep ignores
+        ice, and the point of poison is that it is the thing nothing shrugs off
+        cheaply. Armour cannot stop it either; only a shield blunts it.
+        """
+        if damage <= 0 or ticks <= 0:
+            return
+        if damage > self.poison_damage or self.poison_ticks <= 0:
+            self.poison_damage = damage
+            self.poison_interval = max(1, interval)
+            self.poison_source = source
+            if self.poison_ticks <= 0:
+                # A fresh wound waits out one interval before it first bites,
+                # so poison is never an instant hit dressed up as a duration.
+                self.poison_next = max(1, interval)
+        self.poison_ticks = max(self.poison_ticks, ticks)
+
+    def clear_poison(self) -> None:
+        self.poison_ticks = 0
+        self.poison_damage = 0
+        self.poison_next = 0
+        self.poison_source = None
 
 
 def spawn(next_id: int, creep_type: CreepType) -> Creep:

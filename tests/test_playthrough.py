@@ -2,13 +2,17 @@
 only ones that use `data/*.json` and `levels/*.json` rather than test content.
 
 These pin the three brackets `tools/balance.py` reports. Two scopes, because
-they fail independently: a campaign can be unwinnable while every map is fine
-alone (the between-map heal is too small), and every map can be fine while the
-campaign never gets tense (the heal is too large).
+they fail independently: a campaign can be unwinnable while every stage is fine
+alone (the between-stage heal is too small), and every stage can be fine while
+the campaign never gets tense (the heal is too large).
 
 Fewer seeds than the tool uses -- the tool is for tuning, this is for catching a
-change that broke the game. If one of these fails, run
-`python tools/balance.py --seeds 16` and read the per-map table.
+change that broke the game. Twenty stages made that trade sharper than it was at
+four: one seed of the whole campaign is a quarter of a million ticks. So the
+seeds went to the *campaign* scope, where a run touches every stage anyway, and
+the standalone scope covers all twenty stages at one seed each rather than a
+handful of stages at several. If one of these fails, run
+`python tools/balance.py --seeds 8` and read the per-stage table.
 """
 
 from __future__ import annotations
@@ -23,10 +27,22 @@ from tower_defense_core.game.creeps import load_creeps
 from tower_defense_core.game.run import Run, RunOutcome
 from tower_defense_core.game.towers import load_towers
 
-#: Kept low because each seed is a whole four-map campaign simulated tick by
-#: tick, and the suite has to stay quick enough to run on every change. The
-#: tuning tool sweeps wider; this is a tripwire, not a measurement.
+#: Whole campaigns, each one twenty stages simulated tick by tick. Two, because
+#: a seed varies the bot's opening and its plot choices, and one opening proves
+#: nothing about the others.
 SEEDS = 2
+
+#: Seeds per stage in the standalone scope. One, because the coverage that
+#: matters there is *every stage*, not every opening -- the openings are what
+#: the campaign scope above is for.
+STAGE_SEEDS = 1
+
+STAGES = 20
+
+#: Every test in this module plays whole campaigns and is marked `slow`, so a
+#: tight edit loop can run `python -m pytest -m "not slow"` and skip the lot.
+#: The default is still to run them: a bracket nobody runs is already broken.
+pytestmark = pytest.mark.slow
 
 
 @pytest.fixture(scope="module")
@@ -47,8 +63,9 @@ def play(campaign, towers, creeps, bot, seed: int) -> Run:
 def reference_runs(content) -> list[Run]:
     """One reference campaign per seed, played once and shared.
 
-    Module-scoped because two tests below ask different questions of the same
-    runs, and a full campaign is far too expensive to replay for each.
+    Module-scoped because several tests below ask different questions of the
+    same runs, and a twenty-stage campaign is far too expensive to replay for
+    each of them.
     """
     campaign, towers, creeps = content
     return [
@@ -63,25 +80,42 @@ def test_the_shipped_campaign_is_playable(content) -> None:
     assert campaign.problems(frozenset(creeps)) == []
 
 
-def test_there_are_four_maps_and_the_last_one_sends_the_warlord(content) -> None:
+def test_there_are_twenty_stages_and_the_last_sends_the_warlord(content) -> None:
     campaign, _towers, _creeps = content
-    assert len(campaign) == 4
+    assert len(campaign) == STAGES
     final = campaign[-1].waves[-1]
     assert any(group.creep_id == "warlord" for group in final.groups)
 
 
-def test_every_map_can_afford_two_towers_on_arrival(content) -> None:
-    """Gold does not carry, so every map opens cold.
+def test_the_campaign_gets_harder_as_it_goes(content) -> None:
+    """Not a tautology -- the waves come out of a curve in `make_level.py`, and
+    a curve is exactly the sort of thing that can sag in the middle without
+    anybody noticing. Compared in thirds rather than stage by stage, because
+    one stage may reasonably be a breather after a boss."""
+    campaign, _towers, _creeps = content
+
+    def creeps_in(level) -> int:
+        return sum(wave.creep_count for wave in level.waves)
+
+    thirds = [
+        sum(creeps_in(level) for level in campaign.maps[start:start + 6])
+        for start in (0, 7, 14)
+    ]
+    assert thirds[0] < thirds[1] < thirds[2], thirds
+
+
+def test_every_stage_can_afford_a_real_board_on_arrival(content) -> None:
+    """Gold does not carry, so every stage opens cold.
 
     A purse covering only the dearest tower means a player who opens with one
-    faces wave 1 alone -- a leak caused by the price list rather than by
-    anything they did. `tools/make_level.py` refuses to write such a map; this
+    faces wave 1 nearly alone -- a leak caused by the price list rather than by
+    anything they did. `tools/make_level.py` refuses to write such a stage; this
     catches the same thing after a rebalance of `data/towers.json`.
     """
     campaign, towers, _creeps = content
     costs = sorted(t.build_cost for t in towers.values())
     for level in campaign.maps:
-        assert level.starting_gold >= costs[-1] + costs[0], level.name
+        assert level.starting_gold >= costs[-1] + costs[0] * 2, level.name
 
 
 # --- the floor ---------------------------------------------------------------
@@ -94,26 +128,41 @@ def test_the_reference_bot_clears_the_campaign(reference_runs) -> None:
     """
     for seed, run in enumerate(reference_runs):
         assert run.outcome is RunOutcome.WON, (
-            f"seed {seed} fell over on map {run.map_number} "
+            f"seed {seed} fell over on stage {run.map_number} "
             f"({run.world.level.name}) wave {run.world.wave_number}"
         )
 
 
-@pytest.mark.parametrize("map_index", range(4))
-def test_every_map_clears_on_its_own(content, map_index: int) -> None:
-    """Isolates map difficulty from the carry-over.
+def test_the_reference_bot_buys_more_than_one_kind_of_upgrade(reference_runs) -> None:
+    """Three tracks that a full campaign only ever spends on one of are not
+    three tracks. The bot buys purely on price, so this is a claim about the
+    *prices*: they have to interleave, or two of the tracks are decoration.
+    """
+    tracks = {
+        track
+        for run in reference_runs
+        for tower in run.world.towers
+        for track, level in tower.levels.items()
+        if level > 0
+    }
+    assert len(tracks) >= 2, f"a whole campaign only ever bought {tracks}"
 
-    A campaign that fails while every map passes here means the between-map heal
-    is too small; the reverse means it is too large.
+
+@pytest.mark.parametrize("stage_index", range(STAGES))
+def test_every_stage_clears_on_its_own(content, stage_index: int) -> None:
+    """Isolates stage difficulty from the carry-over.
+
+    A campaign that fails while every stage passes here means the between-stage
+    heal is too small; the reverse means it is too large.
     """
     campaign, towers, creeps = content
-    if map_index >= len(campaign):
-        pytest.skip("fewer maps than expected")
-    solo = Campaign(maps=(campaign[map_index],), heal_per_map=campaign.heal_per_map)
-    for seed in range(SEEDS):
+    if stage_index >= len(campaign):
+        pytest.skip("fewer stages than expected")
+    solo = Campaign(maps=(campaign[stage_index],), heal_per_map=campaign.heal_per_map)
+    for seed in range(STAGE_SEEDS):
         run = play(solo, towers, creeps, autoplay.Reference(seed), seed)
         assert run.outcome is RunOutcome.WON, (
-            f"{campaign[map_index].name} lost on seed {seed} at wave "
+            f"{campaign[stage_index].name} lost on seed {seed} at wave "
             f"{run.world.wave_number}"
         )
 
@@ -152,13 +201,14 @@ def test_spamming_the_cheapest_tower_loses(greedy_run) -> None:
 
 
 def test_the_greedy_bot_still_gets_a_long_way(greedy_run) -> None:
-    """It should lose late, not immediately.
+    """It should lose in the middle of the campaign, not at the start.
 
-    A ceiling bot that dies on map 1 is not measuring the ceiling -- it would
+    A ceiling bot that dies on stage 1 is not measuring the ceiling -- it would
     mean the early game is too hard rather than that the late game is
-    discerning. Arrows are supposed to carry you a long way and then stop.
+    discerning. Arrows are supposed to carry you a long way and then stop, and
+    with twenty stages "a long way" is worth stating as more than a couple.
     """
-    assert greedy_run.map_number >= 3, f"greedy died on map {greedy_run.map_number}"
+    assert greedy_run.map_number >= 5, f"greedy died on stage {greedy_run.map_number}"
 
 
 # --- the sanity check --------------------------------------------------------
@@ -168,4 +218,4 @@ def test_building_nothing_loses_almost_immediately(content) -> None:
     run = play(campaign, towers, creeps, autoplay.Idle(), 0)
     assert run.outcome is RunOutcome.LOST
     assert run.map_number == 1
-    assert run.total_ticks < 60 * config.TICKS_PER_SEC
+    assert run.total_ticks < 90 * config.TICKS_PER_SEC

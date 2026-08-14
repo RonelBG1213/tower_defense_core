@@ -63,13 +63,35 @@ def test_a_legal_build_returns_no_reason() -> None:
 
 
 def test_upgrading_nothing_is_refused() -> None:
-    assert economy.check_upgrade(None, 100) == "there is no tower there"
+    assert economy.check_upgrade(None, 100, "damage") == "there is no tower there"
 
 
-def test_upgrading_a_maxed_tower_is_refused() -> None:
+def test_upgrading_a_tower_that_sells_nothing_is_refused() -> None:
     world = make_world()
-    tower = world.place_tower((3, 1), TOWERS["beam"])  # one tier only
-    assert "top tier" in economy.check_upgrade(tower, 1000)
+    tower = world.place_tower((3, 1), TOWERS["beam"])  # sells no tracks at all
+    assert "no damage upgrades" in economy.check_upgrade(tower, 1000, "damage")
+    assert tower.cheapest_upgrade() is None
+
+
+def test_upgrading_a_maxed_track_is_refused_by_name() -> None:
+    world = make_world()
+    tower = world.place_tower((3, 1), TOWERS["arrow"])
+    tower.levels["speed"] = 1  # its only speed level
+    assert "fire rate is already maxed" in economy.check_upgrade(tower, 1000, "speed")
+    # ...and the other tracks are still open, which is the whole point of three.
+    assert economy.check_upgrade(tower, 1000, "damage") is None
+
+
+def test_an_unknown_track_is_refused() -> None:
+    world = make_world()
+    tower = world.place_tower((3, 1), TOWERS["arrow"])
+    assert "not an upgrade track" in economy.check_upgrade(tower, 1000, "luck")
+
+
+def test_a_track_you_cannot_afford_is_refused() -> None:
+    world = make_world()
+    tower = world.place_tower((3, 1), TOWERS["arrow"])
+    assert "costs 30" in economy.check_upgrade(tower, 5, "spread")
 
 
 def test_selling_nothing_is_refused() -> None:
@@ -123,32 +145,60 @@ def test_a_refused_build_spends_nothing_and_says_why() -> None:
     assert only_event(world, EventKind.REFUSED).reason == "you can only build on a plot"
 
 
-def test_upgrading_spends_and_raises_the_tier() -> None:
+def test_upgrading_a_named_track_spends_and_applies_it() -> None:
+    world = make_world(gold=100)
+    step(world, command.build((3, 1), "arrow"))
+    gold_after_build = world.gold
+    step(world, command.upgrade((3, 1), "spread"))
+
+    tower = world.tower_at((3, 1))
+    assert tower.level("spread") == 1
+    assert tower.stats.shots == 2
+    assert world.gold == gold_after_build - 30
+
+
+def test_a_bare_upgrade_buys_the_cheapest_track() -> None:
+    """What clicking a tower does. Arrow's cheapest is speed (12), not the
+    damage level (15) or the spread one (30)."""
     world = make_world(gold=100)
     step(world, command.build((3, 1), "arrow"))
     gold_after_build = world.gold
     step(world, command.upgrade((3, 1)))
 
     tower = world.tower_at((3, 1))
-    assert tower.tier_index == 1
-    assert world.gold == gold_after_build - TOWERS["arrow"].tiers[1].cost
+    assert tower.levels == {"speed": 1}
+    assert world.gold == gold_after_build - 12
+
+
+def test_the_three_tracks_are_bought_independently() -> None:
+    world = make_world(gold=200)
+    step(world, command.build((3, 1), "arrow"))
+    for track in ("damage", "spread", "damage"):
+        step(world, command.upgrade((3, 1), track))
+
+    tower = world.tower_at((3, 1))
+    assert tower.levels == {"damage": 2, "spread": 1}
+    assert tower.total_level == 3
+    assert tower.stats.damage == 14 and tower.stats.shots == 2
+    # Untouched, and still buyable.
+    assert tower.stats.cooldown == 20 and tower.can_upgrade("speed")
 
 
 def test_an_upgrade_is_not_a_free_extra_shot() -> None:
-    # The new tier's cooldown is paid before the first shot at the new rate.
+    # The new cooldown is paid before the first shot at the new rate.
     world = make_world(gold=100)
     step(world, command.build((3, 1), "arrow"))
     tower = world.tower_at((3, 1))
     tower.cooldown = 0
-    step(world, command.upgrade((3, 1)))
-    assert tower.cooldown >= tower.tier.cooldown
+    step(world, command.upgrade((3, 1), "speed"))
+    assert tower.cooldown >= tower.stats.cooldown
 
 
 def test_selling_refunds_a_fraction_and_frees_the_plot() -> None:
     world = make_world(gold=100)
     step(world, command.build((3, 1), "arrow"))
-    step(world, command.upgrade((3, 1)))
-    invested = TOWERS["arrow"].invested_through(1)
+    step(world, command.upgrade((3, 1), "damage"))
+    invested = TOWERS["arrow"].invested({"damage": 1})
     before = world.gold
 
     step(world, command.sell((3, 1)))

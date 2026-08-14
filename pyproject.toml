@@ -8,6 +8,12 @@ requires-python = ">=3.12"
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q"
+# Run by default -- a bracket nobody runs is a bracket that is already broken.
+# The marker exists so a tight edit loop can say `-m "not slow"` and get the
+# other four hundred tests back in a couple of seconds.
+markers = [
+    "slow: plays whole 20-stage campaigns tick by tick (tests/test_playthrough.py)",
+]
 
 # SDL must never open a window during the suite. tests/conftest.py sets
 # SDL_VIDEODRIVER=dummy before anything imports pygame -- done there rather than

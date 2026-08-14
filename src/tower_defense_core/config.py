@@ -108,8 +108,10 @@ SPRITE_ORDER = (
     # towers
     "arrow",
     "cannon",
-    "frost",
-    "tesla",
+    "ice",
+    "poison",
+    "laser",
+    "chaos",
     # creeps
     "runner",
     "grunt",
@@ -121,7 +123,9 @@ SPRITE_ORDER = (
     "bolt",
     "shell",
     "shard",
+    "venom",
     "spark",
+    "rift",
     # misc
     "shadow",
 )
@@ -146,6 +150,9 @@ BAD = (198, 84, 78)
 GOLD = (222, 184, 88)
 FROST = (128, 190, 214)
 SPARK = (196, 150, 226)
+#: The poison ring. Deliberately nothing like FROST: a creep can carry both at
+#: once, and two rings that read as the same colour say nothing.
+VENOM = (146, 200, 104)
 #: The buildable tint and the "you cannot build there" tint. One pair, used by
 #: the overlay and nothing else, so a refusal always looks the same.
 BUILD_OK = (110, 190, 130)

@@ -24,7 +24,7 @@ class EventKind(str, Enum):
     SHOOT = "shoot"
     #: Damage landed on a creep. `amount` is what actually got through armour
     #: and shields, not what was rolled -- a damage number showing the raw value
-    #: would tell the player their tesla is working when it is not.
+    #: would tell the player their laser is working when it is not.
     HIT = "hit"
     #: A creep died. `amount` is the bounty paid.
     KILL = "kill"

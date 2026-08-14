@@ -9,7 +9,11 @@ running at 30fps and on one running at 240.
 The phase order below is not arbitrary. Each phase reads the results of the last
 one, and moving any of them changes the game:
 
-1. **timers** -- cooldowns, slows and boss shields expire before anything consults them
+1. **timers** -- cooldowns, slows and boss shields expire, and poison bites,
+   before anything consults them. Poison lands here rather than beside the
+   shooting so a creep it finishes dies *before* the leak check: a dose landed a
+   second ago can still stop something standing on the goal tile, which is what
+   makes poison a real answer rather than a consolation prize
 2. **spawn** -- the wave scheduler releases whatever is due, and the gap between
    waves counts down
 3. **command** -- the player's one request for this tick is judged and applied
@@ -34,6 +38,7 @@ from . import combat, economy
 from .command import NOTHING, Command, CommandKind
 from .creeps import Creep
 from .events import Event, EventKind
+from .towers import TRACK_LABELS
 from .world import INTERWAVE_TICKS, Outcome, World
 
 
@@ -81,6 +86,8 @@ def _tick_timers(world: World) -> None:
         if creep.flash > 0:
             creep.flash -= 1
         _tick_shield(world, creep)
+
+    combat.tick_poison(world)
 
 
 def _tick_shield(world: World, creep: Creep) -> None:
@@ -163,7 +170,7 @@ def _apply_command(world: World, command: Command) -> None:
         case CommandKind.BUILD:
             _command_build(world, tile, command.tower_id)
         case CommandKind.UPGRADE:
-            _command_upgrade(world, tile)
+            _command_upgrade(world, tile, command.track)
         case CommandKind.SELL:
             _command_sell(world, tile)
         case CommandKind.SET_POLICY:
@@ -192,28 +199,40 @@ def _command_build(world: World, tile: tuple[int, int], tower_id: str) -> None:
     )
 
 
-def _command_upgrade(world: World, tile: tuple[int, int]) -> None:
+def _command_upgrade(world: World, tile: tuple[int, int], track: str = "") -> None:
+    """Buy one level on one track.
+
+    An empty track means "whatever is cheapest", which is what clicking a tower
+    does. That keeps the one-click upgrade a player already knows while the
+    keys and the inspector rows name a track outright -- and the tie-break is
+    `TRACKS` order, so clicking twice is predictable rather than a lottery.
+    """
     tower = world.tower_at(tile)
-    refusal = economy.check_upgrade(tower, world.gold)
+    if tower is not None and not track:
+        track = tower.cheapest_upgrade() or ""
+
+    refusal = economy.check_upgrade(tower, world.gold, track)
     if refusal or tower is None:
         _refuse(world, refusal or "no tower", world.level.tile_center(*tile))
         return
 
-    cost = tower.upgrade_cost
-    assert cost is not None
+    cost = tower.upgrade_cost(track)
+    assert cost is not None  # check_upgrade just proved it
     world.gold -= cost
-    tower.tier_index += 1
-    # The new tier's cooldown is paid before the first shot at the new rate, for
-    # the same reason a fresh tower starts on cooldown: an upgrade should not be
-    # an instant extra shot.
-    tower.cooldown = max(tower.cooldown, tower.tier.cooldown)
+    tower.levels[track] = tower.level(track) + 1
+    tower.refresh()
+    # The new cooldown is paid before the first shot at the new rate, for the
+    # same reason a fresh tower starts on cooldown: an upgrade should not be an
+    # instant extra shot.
+    tower.cooldown = max(tower.cooldown, tower.stats.cooldown)
     world.emit(
         Event(
             EventKind.UPGRADE,
             tower.pos,
             source_id=tower.id,
             amount=cost,
-            reason=f"{tower.type.name} tier {tower.tier_index + 1}",
+            reason=f"{tower.type.name} {TRACK_LABELS.get(track, track)} "
+            f"{tower.level(track)}",
         )
     )
 

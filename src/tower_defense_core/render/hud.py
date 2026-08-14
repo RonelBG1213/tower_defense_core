@@ -1,7 +1,7 @@
 """The two strips the board sits between: status on top, build palette below.
 
 The palette is the game's whole input vocabulary made visible. A player who can
-see four cards with prices on them does not need to be told the keys, and a card
+see six cards with prices on them does not need to be told the keys, and a card
 greyed out because it costs more than they have answers "why did nothing
 happen?" before it is asked.
 
@@ -20,21 +20,24 @@ from ..game.towers import TowerType
 from ..game.world import INTERWAVE_TICKS, World
 from .renderer import text
 
-#: Build cards, left to right. The order the number keys 1-4 map to.
-CARD_ORDER = ("arrow", "cannon", "frost", "tesla")
+#: Build cards, left to right. The order the number keys 1-6 map to, and
+#: roughly the order the campaign expects you to be able to afford them in.
+CARD_ORDER = ("arrow", "cannon", "ice", "poison", "laser", "chaos")
 
-#: Sized so four cards and their gaps fill the internal width with a small
+#: Sized so six cards and their gaps fill the internal width with a small
 #: margin. Wide enough for the longest blurb in data/towers.json -- if a blurb
 #: starts running off the end, shorten the blurb rather than the card, because
-#: four cards is the whole vocabulary and they have to stay side by side.
-CARD_W = 112
+#: six cards is the whole vocabulary and they have to stay side by side. A
+#: second row would cost a row of map, and a tower defense you cannot see all of
+#: is a tower defense you cannot plan.
+CARD_W = 74
 CARD_H = 26
 CARD_GAP = 4
 CARD_Y = config.INTERNAL_H - config.PALETTE_H + 3
 
 
 def card_rects() -> list[pygame.Rect]:
-    """Where the four cards are. The single source both drawing and clicking use."""
+    """Where the six cards are. The single source both drawing and clicking use."""
     total = len(CARD_ORDER) * CARD_W + (len(CARD_ORDER) - 1) * CARD_GAP
     left = (config.INTERNAL_W - total) // 2
     return [
@@ -106,7 +109,7 @@ def draw_palette(
     selected: str | None,
     tower_types: dict[str, TowerType],
 ) -> None:
-    """The bottom strip: four build cards."""
+    """The bottom strip: six build cards."""
     top = config.INTERNAL_H - config.PALETTE_H
     pygame.draw.rect(surface, config.PANEL, (0, top, config.INTERNAL_W, config.PALETTE_H))
     pygame.draw.rect(surface, config.DARK, (0, top, config.INTERNAL_W, 1))

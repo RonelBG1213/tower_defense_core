@@ -1,4 +1,5 @@
-"""Creep content and live state -- including the two rules the frost tower rests on."""
+"""Creep content and live state -- including the rules the ice and poison
+towers rest on."""
 
 from __future__ import annotations
 
@@ -51,7 +52,7 @@ def test_a_slow_reduces_speed_for_a_limited_time() -> None:
 
 
 def test_the_strongest_slow_wins_rather_than_the_two_multiplying() -> None:
-    # Stacking multiplicatively would let four cheap frost towers pin a wave in
+    # Stacking multiplicatively would let four cheap ice towers pin a wave in
     # place forever, which is an off switch rather than a defense.
     creep = spawn(1, make_type(speed=1.0))
     creep.apply_slow(0.5, ticks=30)
@@ -63,7 +64,7 @@ def test_the_strongest_slow_wins_rather_than_the_two_multiplying() -> None:
 
 
 def test_a_weaker_slow_still_refreshes_the_duration() -> None:
-    # A second frost tower buys coverage and time, never a deeper freeze.
+    # A second ice tower buys coverage and time, never a deeper freeze.
     creep = spawn(1, make_type(speed=1.0))
     creep.apply_slow(0.3, ticks=20)
     creep.apply_slow(0.6, ticks=90)
@@ -71,7 +72,7 @@ def test_a_weaker_slow_still_refreshes_the_duration() -> None:
     assert creep.slow_ticks == 90
 
 
-def test_a_slow_immune_creep_ignores_frost_entirely() -> None:
+def test_a_slow_immune_creep_ignores_the_ice_entirely() -> None:
     creep = spawn(1, make_type(speed=1.0, slow_immune=True))
     creep.apply_slow(0.2, ticks=200)
     assert not creep.is_slowed
@@ -99,3 +100,47 @@ def test_health_fraction_is_clamped() -> None:
     creep.hp = -10
     assert creep.health_fraction == pytest.approx(0.0)
     assert not creep.is_alive
+
+
+# --- poison ------------------------------------------------------------------
+# The same refresh rule as the slow, for the same reason: doses that added up
+# would make four cheap poison towers a delete button rather than a defense.
+def test_a_stronger_dose_replaces_a_weaker_one() -> None:
+    creep = spawn(1, make_type())
+    creep.apply_poison(4, ticks=100, interval=30)
+    creep.apply_poison(9, ticks=60, interval=20)
+    assert creep.poison_damage == 9
+    assert creep.poison_ticks == 100, "the longer duration survives"
+
+
+def test_a_weaker_dose_only_refreshes_the_duration() -> None:
+    creep = spawn(1, make_type())
+    creep.apply_poison(9, ticks=60, interval=20)
+    creep.apply_poison(4, ticks=200, interval=30)
+    assert creep.poison_damage == 9
+    assert creep.poison_ticks == 200
+
+
+def test_poison_waits_out_an_interval_before_it_first_bites() -> None:
+    # Otherwise a "damage over time" tower is a burst tower with a tail on it.
+    creep = spawn(1, make_type())
+    creep.apply_poison(5, ticks=120, interval=30)
+    assert creep.poison_next == 30
+
+
+def test_a_warded_creep_is_immune_to_the_ice_but_not_to_poison() -> None:
+    """The warded creep is the counter to the ice tower specifically. Making it
+    shrug off poison as well would leave it with no answer at all."""
+    creep = spawn(1, make_type(slow_immune=True))
+    creep.apply_slow(0.5, 60)
+    creep.apply_poison(5, ticks=120, interval=30)
+    assert not creep.is_slowed
+    assert creep.is_poisoned
+
+
+def test_clearing_poison_leaves_nothing_behind() -> None:
+    creep = spawn(1, make_type())
+    creep.apply_poison(5, ticks=120, interval=30, source=4)
+    creep.clear_poison()
+    assert not creep.is_poisoned
+    assert creep.poison_damage == 0 and creep.poison_source is None

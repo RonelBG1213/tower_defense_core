@@ -3,7 +3,7 @@
     python main.py                play
     python main.py --smoke        pixel-fidelity check, no window
     python main.py --seed 7       play a specific run
-    python main.py --map 4        jump to a map, at that map's own lives
+    python main.py --map 12       jump to a stage, at that stage's own lives
     python main.py --watch        let the reference bot play it
 
 Everything interesting lives in src/tower_defense_core/. This file only decides

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from ..core.level import Level
 from .targeting import POLICIES
-from .towers import Tower, TowerType
+from .towers import TRACK_LABELS, TRACKS, Tower, TowerType
 
 
 def check_build(
@@ -39,12 +39,24 @@ def check_build(
     return None
 
 
-def check_upgrade(tower: Tower | None, gold: int) -> str | None:
+def check_upgrade(tower: Tower | None, gold: int, track: str = "") -> str | None:
+    """Whether one level on `track` may be bought.
+
+    An empty track only reaches here when the caller could not resolve one,
+    which means the tower has nothing left to buy on any of them -- so the
+    refusal says that rather than complaining about a missing argument.
+    """
     if tower is None:
         return "there is no tower there"
-    if not tower.can_upgrade:
-        return f"{tower.type.name} is already at its top tier"
-    cost = tower.upgrade_cost
+    if not track:
+        return f"{tower.type.name} is fully upgraded"
+    if track not in TRACKS:
+        return f"'{track}' is not an upgrade track"
+    if tower.type.levels_on(track) == 0:
+        return f"{tower.type.name} has no {TRACK_LABELS[track]} upgrades"
+    if not tower.can_upgrade(track):
+        return f"its {TRACK_LABELS[track]} is already maxed"
+    cost = tower.upgrade_cost(track)
     assert cost is not None  # can_upgrade just proved it
     if gold < cost:
         return f"that upgrade costs {cost}; you have {gold}"

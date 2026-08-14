@@ -15,9 +15,10 @@ from .base import Scene
 from .play import PlayScene
 
 CONTROLS = (
-    ("1-4 / click a card", "pick a tower"),
+    ("1-6 / click a card", "pick a tower"),
     ("left click a plot", "build it"),
-    ("left click a tower", "upgrade"),
+    ("D / F / G", "buy damage, fire rate, spread"),
+    ("left click a tower", "buy whichever is cheapest"),
     ("right click / S", "sell"),
     ("T", "cycle its targeting"),
     ("space", "call the next wave in early -- it pays"),
@@ -63,6 +64,19 @@ class MenuScene(Scene):
             return self.start_at(0)
         return None
 
+    def _campaign_line(self) -> str:
+        """The arc in one line: where it starts, where it ends, how far that is.
+
+        Naming all twenty stages ran off both sides of the screen, and a list
+        nobody can read is worse than a count.
+        """
+        maps = self.campaign.maps
+        if not maps:
+            return "no stages"
+        if len(maps) == 1:
+            return maps[0].name
+        return f"{len(maps)} stages -- {maps[0].name} to {maps[-1].name}"
+
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill(config.PANEL)
 
@@ -71,12 +85,12 @@ class MenuScene(Scene):
         text(surface, "hold the road", config.INTERNAL_W // 2, 66,
              config.ACCENT, size=18, centred=True)
 
-        maps = ", ".join(level.name for level in self.campaign.maps)
-        text(surface, maps, config.INTERNAL_W // 2, 88, config.GREY, size=13, centred=True)
+        text(surface, self._campaign_line(), config.INTERNAL_W // 2, 88,
+             config.GREY, size=13, centred=True)
 
-        left = 96
+        left = 88
         for index, (keys, what) in enumerate(CONTROLS):
-            y = 112 + index * 14
+            y = 108 + index * 13
             text(surface, keys, left, y, config.WHITE, size=13)
             text(surface, what, left + 122, y, config.GREY, size=13)
 

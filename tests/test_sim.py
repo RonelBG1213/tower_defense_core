@@ -26,7 +26,11 @@ def fingerprint(world) -> tuple:
         world.wave_index,
         world.outcome,
         tuple(sorted((c.id, round(c.distance, 9), c.hp) for c in world.creeps)),
-        tuple(sorted((t.id, t.tier_index, t.cooldown) for t in world.towers)),
+        tuple(
+            sorted(
+                (t.id, t.total_level, t.shots_fired, t.cooldown) for t in world.towers
+            )
+        ),
         tuple(sorted((p.id, p.pos.rounded()) for p in world.projectiles)),
     )
 
@@ -35,7 +39,7 @@ def scripted(world, ticks: int = 1500) -> list[tuple]:
     """Play a fixed script and log the world every tick."""
     script = {
         5: command.build((3, 1), "arrow"),
-        9: command.build((6, 1), "frost"),
+        9: command.build((6, 1), "ice"),
         60: command.build((9, 1), "splash"),
         120: command.start_wave(),
         400: command.upgrade((3, 1)),

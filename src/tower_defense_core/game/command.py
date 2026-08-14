@@ -47,6 +47,9 @@ class Command:
     tower_id: str = ""
     #: SET_POLICY only. See `targeting.POLICIES`.
     policy: str = ""
+    #: Which of `towers.TRACKS` to buy a level on. UPGRADE only, and empty means
+    #: "the cheapest one available" -- what clicking a tower does.
+    track: str = ""
 
     @property
     def is_nothing(self) -> bool:
@@ -64,8 +67,9 @@ def sell(tile: tuple[int, int]) -> Command:
     return Command(kind=CommandKind.SELL, tile=tile)
 
 
-def upgrade(tile: tuple[int, int]) -> Command:
-    return Command(kind=CommandKind.UPGRADE, tile=tile)
+def upgrade(tile: tuple[int, int], track: str = "") -> Command:
+    """Buy a level. No track named means the cheapest one still available."""
+    return Command(kind=CommandKind.UPGRADE, tile=tile, track=track)
 
 
 def set_policy(tile: tuple[int, int], policy: str) -> Command:

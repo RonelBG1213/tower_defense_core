@@ -11,7 +11,7 @@ from tower_defense_core.core.level import Level, Wave, WaveSpec
 from tower_defense_core.game.command import Command, NOTHING
 from tower_defense_core.game.creeps import CreepType
 from tower_defense_core.game.sim import step
-from tower_defense_core.game.towers import Tier, TowerType
+from tower_defense_core.game.towers import Stats, TowerType, Upgrade
 from tower_defense_core.game.world import World
 
 #: A straight corridor with three plots above it. 12 tiles of path, so the route
@@ -54,48 +54,101 @@ CREEPS = {
     ),
 }
 
+def rung(cost: int, **changes) -> Upgrade:
+    """One upgrade level, written the way `data/towers.json` writes them."""
+    return Upgrade(cost=cost, changes=tuple(changes.items()))
+
+
 TOWERS = {
-    # Plain single-target, one tier per rung, no side effects.
+    # Plain single-target, three tracks, no side effects. The only test tower
+    # that sells every track, so the economy tests have one thing to ask about.
     "arrow": TowerType(
         id="arrow",
         name="Arrow",
         sprite="arrow",
         targeting="first",
-        tiers=(
-            Tier(cost=10, damage=5, range=60, cooldown=20, projectile_speed=6.0),
-            Tier(cost=15, damage=9, range=66, cooldown=16, projectile_speed=6.0),
-        ),
+        cost=10,
+        base=Stats(damage=5, range=60, cooldown=20, projectile_speed=6.0),
+        tracks={
+            "damage": (rung(15, damage=9, range=66), rung(25, damage=14, range=70)),
+            "speed": (rung(12, cooldown=16),),
+            "spread": (rung(30, shots=2),),
+        },
     ),
     # Hitscan, so a test can assert on damage without waiting out flight time.
     "beam": TowerType(
         id="beam",
         name="Beam",
-        sprite="tesla",
+        sprite="laser",
         targeting="strongest",
-        tiers=(Tier(cost=20, damage=20, range=80, cooldown=30, pierce=10),),
+        cost=20,
+        base=Stats(damage=20, range=80, cooldown=30, pierce=10),
     ),
     "splash": TowerType(
         id="splash",
         name="Splash",
         sprite="cannon",
         targeting="first",
-        tiers=(Tier(cost=25, damage=12, range=70, cooldown=40, splash=24, projectile_speed=4.0),),
+        cost=25,
+        base=Stats(
+            damage=12, range=70, cooldown=40, splash=24, projectile_speed=4.0
+        ),
     ),
-    "frost": TowerType(
-        id="frost",
-        name="Frost",
-        sprite="frost",
+    "ice": TowerType(
+        id="ice",
+        name="Ice",
+        sprite="ice",
         targeting="first",
-        tiers=(
-            Tier(
-                cost=12,
-                damage=1,
-                range=60,
-                cooldown=30,
-                slow_factor=0.5,
-                slow_ticks=60,
-                projectile_speed=5.0,
-            ),
+        cost=12,
+        base=Stats(
+            damage=1,
+            range=60,
+            cooldown=30,
+            slow_factor=0.5,
+            slow_ticks=60,
+            projectile_speed=5.0,
+        ),
+    ),
+    # Hitscan on purpose: a poison test wants the wound to start on a known
+    # tick, not whenever a shell happens to arrive.
+    "venom": TowerType(
+        id="venom",
+        name="Venom",
+        sprite="poison",
+        targeting="first",
+        cost=18,
+        base=Stats(
+            damage=2,
+            range=70,
+            cooldown=60,
+            poison_damage=5,
+            poison_ticks=120,
+            poison_interval=20,
+        ),
+    ),
+    # Two bullets at two different creeps, hitscan for the same reason.
+    "twin": TowerType(
+        id="twin",
+        name="Twin",
+        sprite="arrow",
+        targeting="first",
+        cost=22,
+        base=Stats(damage=6, range=80, cooldown=30, shots=2),
+    ),
+    # Four shots, four different forms. Hitscan so each lands on the tick it
+    # is fired and a test can read the cycle off consecutive ticks.
+    "wild": TowerType(
+        id="wild",
+        name="Wild",
+        sprite="chaos",
+        targeting="first",
+        cost=30,
+        base=Stats(damage=8, range=80, cooldown=10),
+        cycle=(
+            Upgrade(0, (("splash", 20.0),)),
+            Upgrade(0, (("pierce", 12),)),
+            Upgrade(0, (("slow_factor", 0.5), ("slow_ticks", 60))),
+            Upgrade(0, (("poison_damage", 4), ("poison_ticks", 120))),
         ),
     ),
 }

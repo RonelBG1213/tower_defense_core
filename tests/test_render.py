@@ -100,7 +100,7 @@ def test_a_populated_board_draws_without_raising(atlas: Atlas, surface) -> None:
     world = make_world(gold=500)
     step(world, command.build((3, 1), "arrow"))
     step(world, command.build((6, 1), "splash"))
-    step(world, command.build((9, 1), "frost"))
+    step(world, command.build((9, 1), "ice"))
     for kind in ("grunt", "runner", "brute", "boss"):
         world.spawn_creep(CREEPS[kind]).distance = 40.0
     run(world, 60)
@@ -144,7 +144,15 @@ def test_the_terrain_surface_is_the_size_of_the_map(atlas: Atlas) -> None:
 
 
 # --- the HUD -----------------------------------------------------------------
-def test_the_four_cards_fit_side_by_side_inside_the_screen() -> None:
+def test_every_shipped_tower_has_a_card() -> None:
+    """Six towers, six cards. A tower with no card is a tower nobody can build,
+    and it would still be quietly costing the balance tool gold."""
+    from tower_defense_core.game.towers import load_towers
+
+    assert set(hud.CARD_ORDER) == set(load_towers(config.TOWERS_DATA))
+
+
+def test_the_six_cards_fit_side_by_side_inside_the_screen() -> None:
     rects = hud.card_rects()
     assert len(rects) == len(hud.CARD_ORDER)
     assert rects[0].left >= 0
@@ -178,10 +186,15 @@ def test_every_shipped_blurb_fits_on_its_card() -> None:
     pygame.init()
     towers = load_towers(config.TOWERS_DATA)
     probe = pygame.Surface((config.INTERNAL_W, config.INTERNAL_H))
-    for tower_id in hud.CARD_ORDER:
-        blurb = towers[tower_id].blurb
-        drawn = text(probe, blurb, 0, 0, size=11)
-        assert drawn.width <= hud.CARD_W - 8, f"'{blurb}' is too wide for a card"
+    for index, tower_id in enumerate(hud.CARD_ORDER):
+        tower = towers[tower_id]
+        drawn = text(probe, tower.blurb, 0, 0, size=11)
+        assert drawn.width <= hud.CARD_W - 8, f"'{tower.blurb}' is too wide for a card"
+        # The name and the price share the top line, so they have to fit
+        # together rather than merely each fit.
+        name = text(probe, f"{index + 1} {tower.name}", 0, 0, size=13)
+        price = text(probe, str(tower.build_cost), 0, 0, size=13)
+        assert name.width + price.width <= hud.CARD_W - 10, tower_id
 
 
 def test_the_hud_draws_in_every_wave_state(atlas: Atlas, surface) -> None:
@@ -236,8 +249,50 @@ def test_the_inspector_draws_for_a_tower_and_skips_an_empty_plot(atlas: Atlas, s
     build_overlay.draw_inspector(surface, world, camera, (3, 1))
     build_overlay.draw_inspector(surface, world, camera, (6, 1))  # nothing there
 
-    step(world, command.upgrade((3, 1)))
-    build_overlay.draw_inspector(surface, world, camera, (3, 1))  # now at top tier
+    for track in ("damage", "speed", "spread", "damage"):
+        step(world, command.upgrade((3, 1), track))
+    build_overlay.draw_inspector(surface, world, camera, (3, 1))  # fully upgraded
+
+
+def test_the_inspector_draws_every_shipped_tower(atlas: Atlas, surface) -> None:
+    """The panel has to survive a tower with no spread track, one with a slow,
+    one with a wound and one whose shot changes every time it fires."""
+    from tower_defense_core.game.towers import load_towers
+
+    towers = load_towers(config.TOWERS_DATA)
+    world = make_world(gold=5000)
+    world.tower_types = towers
+    camera = Camera.centred(*world.level.pixel_size)
+
+    for index, tower_type in enumerate(towers.values()):
+        tile = (3, 1)
+        tower = world.place_tower(tile, tower_type)
+        for track in ("damage", "spread"):
+            if tower.can_upgrade(track):
+                tower.levels[track] = 1
+        tower.refresh()
+        build_overlay.draw_inspector(surface, world, camera, tile)
+        world.remove_tower(tower)
+
+
+def test_the_upgrade_rows_are_where_the_panel_drew_them(atlas: Atlas, surface) -> None:
+    """The rows are buttons, and `scenes/play.py` hit-tests them with exactly
+    this function -- so a row that moved without the hit-testing moving would
+    spend gold on the wrong track."""
+    world = make_world(gold=500)
+    camera = Camera.centred(*world.level.pixel_size)
+    step(world, command.build((3, 1), "arrow"))
+
+    rows = build_overlay.track_rows(camera, (3, 1))
+    assert set(rows) == {"damage", "speed", "spread"}
+
+    box_x, box_y = build_overlay.panel_origin(*camera.tile_to_screen(3, 1))
+    panel = pygame.Rect(box_x, box_y, build_overlay.PANEL_W, build_overlay.PANEL_H)
+    ordered = [rows[track] for track in ("damage", "speed", "spread")]
+    for rect in ordered:
+        assert panel.contains(rect)
+    for above, below in zip(ordered, ordered[1:]):
+        assert above.bottom <= below.top, "two rows overlap; a click would be ambiguous"
 
 
 def test_the_tooltip_stays_on_screen_near_the_right_edge(atlas: Atlas, surface) -> None:

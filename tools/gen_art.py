@@ -119,7 +119,7 @@ def _turret(
 ) -> pygame.Rect:
     """A stone footing with a coloured head on it.
 
-    Every tower shares the footing so the four read as one family, and differs
+    Every tower shares the footing so the six read as one family, and differs
     in the head so they are told apart by colour and silhouette at 1x.
     """
     pygame.draw.rect(surface, (58, 58, 66), (2, CELL - 6, CELL - 4, 5))
@@ -146,7 +146,7 @@ def paint_cannon(surface: pygame.Surface) -> None:
     pygame.draw.rect(surface, (96, 98, 106), (rect.centerx - 2, rect.y - 4, 5, 1))
 
 
-def paint_frost(surface: pygame.Surface) -> None:
+def paint_ice(surface: pygame.Surface) -> None:
     # Pale blue, tall, crystalline. Cold on sight, which is the whole cue.
     rect = _turret(surface, (46, 78, 96), (110, 170, 200), (176, 224, 240), 8, 11)
     pygame.draw.rect(surface, (222, 244, 252), (rect.centerx - 1, rect.y - 4, 2, 5))
@@ -154,12 +154,34 @@ def paint_frost(surface: pygame.Surface) -> None:
     surface.set_at((rect.centerx + 3, rect.y - 1), (200, 234, 248))
 
 
-def paint_tesla(surface: pygame.Surface) -> None:
-    # Violet with a bright coil. The expensive one; it should look it.
+def paint_poison(surface: pygame.Surface) -> None:
+    # A squat vat with a bubbling green throat. Organic where the others are
+    # mechanical, because what it does is not an impact.
+    rect = _turret(surface, (36, 66, 40), (96, 156, 84), (150, 208, 128), 10, 9)
+    pygame.draw.rect(surface, (46, 74, 44), (rect.centerx - 2, rect.y - 4, 5, 5))
+    pygame.draw.rect(surface, (168, 226, 118), (rect.centerx - 1, rect.y - 3, 3, 3))
+    surface.set_at((rect.centerx, rect.y - 5), (206, 246, 160))
+    surface.set_at((rect.centerx + 2, rect.y - 6), (206, 246, 160))
+
+
+def paint_laser(surface: pygame.Surface) -> None:
+    # Violet with a bright emitter. The expensive one; it should look it.
     rect = _turret(surface, (66, 44, 96), (146, 108, 200), (196, 168, 234), 9, 10)
     pygame.draw.rect(surface, (238, 226, 250), (rect.centerx - 2, rect.y - 5, 5, 2))
     pygame.draw.rect(surface, (238, 226, 250), (rect.centerx - 1, rect.y - 3, 2, 3))
     surface.set_at((rect.centerx, rect.y - 6), (255, 255, 255))
+
+
+def paint_chaos(surface: pygame.Surface) -> None:
+    # No two edges alike, and one pixel of four of the other towers' colours
+    # ringing the head -- the sprite says "it is all of them and none of them"
+    # before the player has watched a single shot rotate.
+    rect = _turret(surface, (74, 40, 78), (172, 92, 176), (226, 158, 226), 10, 11)
+    pygame.draw.rect(surface, (250, 230, 250), (rect.centerx - 1, rect.y - 5, 3, 6))
+    surface.set_at((rect.x, rect.y - 1), (176, 88, 68))       # cannon
+    surface.set_at((rect.right - 1, rect.y - 1), (110, 170, 200))  # ice
+    surface.set_at((rect.x + 1, rect.bottom - 2), (96, 156, 84))   # poison
+    surface.set_at((rect.right - 2, rect.bottom - 2), (146, 108, 200))  # laser
 
 
 # --- creeps -------------------------------------------------------------------
@@ -214,7 +236,7 @@ def paint_brute(surface: pygame.Surface) -> None:
 
 def paint_warded(surface: pygame.Surface) -> None:
     # Ringed in warm orange -- deliberately the *opposite* end of the spectrum
-    # from the frost tower's blue, because what it does is ignore frost.
+    # from the ice tower's blue, because what it does is ignore the ice.
     rect = _body(surface, (204, 130, 62), (108, 64, 28), (238, 182, 118), 9, 10)
     pygame.draw.rect(surface, (250, 214, 150), rect.inflate(4, 4), width=1)
     surface.set_at((rect.centerx - 2, rect.centery), (36, 24, 14))
@@ -266,6 +288,25 @@ def paint_shard(surface: pygame.Surface) -> None:
     pygame.draw.rect(surface, (232, 250, 255), (mid - 2, mid - 1, 4, 2))
 
 
+def paint_venom(surface: pygame.Surface) -> None:
+    # A blob, not a dart. It should look like something thrown rather than fired.
+    mid = CELL // 2
+    pygame.draw.rect(surface, (86, 140, 70), (mid - 2, mid - 2, 5, 5))
+    pygame.draw.rect(surface, (168, 226, 118), (mid - 1, mid - 2, 3, 3))
+    surface.set_at((mid + 2, mid + 2), (206, 246, 160))
+
+
+def paint_rift(surface: pygame.Surface) -> None:
+    # A ragged cross with a white core -- deliberately unlike the other four, so
+    # a chaos shot is identifiable in flight even when its mode is not.
+    mid = CELL // 2
+    pygame.draw.rect(surface, (172, 92, 176), (mid - 3, mid - 1, 7, 2))
+    pygame.draw.rect(surface, (172, 92, 176), (mid - 1, mid - 3, 2, 7))
+    pygame.draw.rect(surface, (250, 230, 250), (mid - 1, mid - 1, 2, 2))
+    surface.set_at((mid - 3, mid - 2), (226, 158, 226))
+    surface.set_at((mid + 2, mid + 1), (226, 158, 226))
+
+
 def paint_spark(surface: pygame.Surface) -> None:
     mid = CELL // 2
     pygame.draw.rect(surface, (222, 196, 250), (mid - 3, mid - 1, 7, 2))
@@ -287,8 +328,10 @@ PAINTERS = {
     "goal": paint_goal,
     "arrow": paint_arrow,
     "cannon": paint_cannon,
-    "frost": paint_frost,
-    "tesla": paint_tesla,
+    "ice": paint_ice,
+    "poison": paint_poison,
+    "laser": paint_laser,
+    "chaos": paint_chaos,
     "runner": paint_runner,
     "grunt": paint_grunt,
     "swarm": paint_swarm,
@@ -298,7 +341,9 @@ PAINTERS = {
     "bolt": paint_bolt,
     "shell": paint_shell,
     "shard": paint_shard,
+    "venom": paint_venom,
     "spark": paint_spark,
+    "rift": paint_rift,
     "shadow": paint_shadow,
 }
 

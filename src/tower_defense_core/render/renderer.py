@@ -38,6 +38,11 @@ TERRAIN_SPRITES = {
 #: creep in a thirty-strong swarm is noise; a partial one is information.
 HEALTH_BAR_WIDTH = 12
 
+#: Most pips a turret shows. A fully upgraded tower has eight levels on it, and
+#: eight dots three pixels apart is nineteen pixels under a sixteen-pixel
+#: sprite -- a smear rather than a count.
+MAX_PIPS = 5
+
 
 class Renderer:
     def __init__(self, atlas: Atlas) -> None:
@@ -107,10 +112,14 @@ class Renderer:
         surface.blit(sprite, (x - sprite.get_width() // 2, y - sprite.get_height() // 2))
 
         if creep.is_slowed:
-            # A frost ring rather than a tint: a tinted creep is hard to tell
-            # from a flashing one, and the player needs to see at a glance which
-            # half of a wave the frost tower actually caught.
+            # A ring rather than a tint: a tinted creep is hard to tell from a
+            # flashing one, and the player needs to see at a glance which half
+            # of a wave the ice tower actually caught.
             pygame.draw.circle(surface, config.FROST, (x, y), creep.radius + 2, width=1)
+        if creep.is_poisoned:
+            # Outside the slow ring, because a creep can carry both and the two
+            # have to stay countable rather than blending into one halo.
+            pygame.draw.circle(surface, config.VENOM, (x, y), creep.radius + 3, width=1)
         if creep.is_shielded:
             pygame.draw.circle(surface, config.SPARK, (x, y), creep.radius + 4, width=2)
         if creep.hp < creep.type.hp:
@@ -129,11 +138,17 @@ class Renderer:
         x, y = camera.to_screen(tower.pos)
         surface.blit(sprite, (x - sprite.get_width() // 2, y - sprite.get_height() // 2))
 
-        # Tier pips under the turret. Reading a tower's level off the sprite
-        # alone would need three sprites per tower; three dots say it in one.
-        if tower.tier_index > 0:
-            for pip in range(tower.tier_index):
-                pygame.draw.rect(surface, config.ACCENT, (x - 3 + pip * 3, y + 6, 2, 2))
+        # Upgrade pips under the turret, one per level bought on any track.
+        # Deliberately a *total* rather than three separate rows: from across
+        # the board the question is "have I put anything into that one?", and
+        # which track it went into is what the inspector is for.
+        pips = min(tower.total_level, MAX_PIPS)
+        if pips:
+            left = x - (pips * 3 - 1) // 2
+            for pip in range(pips):
+                pygame.draw.rect(
+                    surface, config.ACCENT, (left + pip * 3, y + 6, 2, 2)
+                )
 
         if tower.muzzle_flash > 0:
             pygame.draw.circle(surface, config.WHITE, (x, y - 2), 2)

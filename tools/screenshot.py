@@ -7,7 +7,7 @@ would show, not an approximation of it.
 
     python tools/screenshot.py menu out.png
     python tools/screenshot.py play out.png
-    python tools/screenshot.py play out.png --map 4 --ticks 1800
+    python tools/screenshot.py play out.png --map 12 --ticks 1800
     python tools/screenshot.py play out.png --ticks 3000 --hover 8,5
 """
 
