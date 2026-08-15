@@ -11,6 +11,7 @@ LEVELS_DIR = ROOT / "levels"
 
 TOWERS_DATA = DATA_DIR / "towers.json"
 CREEPS_DATA = DATA_DIR / "creeps.json"
+DIFFICULTY_DATA = DATA_DIR / "difficulty.json"
 SPRITE_ATLAS = ASSETS_DIR / "sprites.png"
 
 # --- simulation --------------------------------------------------------------

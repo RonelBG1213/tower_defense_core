@@ -4,6 +4,7 @@
     python main.py --smoke        pixel-fidelity check, no window
     python main.py --seed 7       play a specific run
     python main.py --map 12       jump to a stage, at that stage's own lives
+    python main.py --difficulty hard
     python main.py --watch        let the reference bot play it
 
 Everything interesting lives in src/tower_defense_core/. This file only decides
@@ -43,6 +44,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "own starting lives, so it is not the game a whole campaign gives you",
     )
     parser.add_argument(
+        "--difficulty",
+        default="",
+        help="easy, normal or hard. Chosen on the title screen otherwise",
+    )
+    parser.add_argument(
         "--watch",
         action="store_true",
         help="let the reference bot play, through the same commands you would issue",
@@ -71,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     from tower_defense_core.core.campaign_io import CampaignFormatError
     from tower_defense_core.game import autoplay
     from tower_defense_core.game.creeps import load_creeps
+    from tower_defense_core.game.difficulty import load_difficulties
     from tower_defense_core.game.towers import load_towers
     from tower_defense_core.render.atlas import MissingAtlasError, load as load_atlas
     from tower_defense_core.scenes.base import App
@@ -85,17 +92,29 @@ def main(argv: list[str] | None = None) -> int:
     try:
         tower_types = load_towers(config.TOWERS_DATA)
         creep_types = load_creeps(config.CREEPS_DATA)
+        difficulties = load_difficulties(config.DIFFICULTY_DATA)
     except (OSError, KeyError, ValueError) as exc:
         print(f"could not read data/: {exc}", file=sys.stderr)
         return 1
 
     problems = campaign.problems(frozenset(creep_types))
+    for tier in difficulties.values():
+        # Every difficulty, not only the one being played: a tier that scales a
+        # stage's purse below what a board costs is unwinnable on arrival, and
+        # finding that out by selecting it on the title screen is finding it out
+        # too late.
+        problems.extend(tier.problems(campaign, tower_types))
     if problems:
         # Refuse rather than start a campaign that cannot be finished -- possibly
         # three maps after the mistake.
         print("the campaign is not playable:", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
+        return 1
+
+    if args.difficulty and args.difficulty not in difficulties:
+        known = ", ".join(difficulties)
+        print(f"--difficulty must be one of: {known}", file=sys.stderr)
         return 1
 
     if not 1 <= args.map <= len(campaign):
@@ -114,7 +133,15 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    menu = MenuScene(campaign, tower_types, creep_types, atlas, seed=args.seed)
+    menu = MenuScene(
+        campaign,
+        tower_types,
+        creep_types,
+        atlas,
+        seed=args.seed,
+        difficulties=difficulties,
+        difficulty_id=args.difficulty,
+    )
 
     extras = {}
     if args.no_effects:
@@ -122,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.watch:
         extras["autoplay_bot"] = autoplay.Reference()
 
-    if args.map > 1 or args.watch or args.no_effects:
+    if args.map > 1 or args.watch or args.no_effects or args.difficulty:
         # Skip the title screen when the flags say what to do -- the only reason
         # to pass any of them is to look at the thing they select.
         App(menu.start_at(args.map - 1, **extras)).run()

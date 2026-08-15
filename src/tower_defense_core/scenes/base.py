@@ -27,6 +27,19 @@ class Scene:
     def draw(self, surface: pygame.Surface) -> None:
         raise NotImplementedError
 
+    def to_internal(self, window_pos: tuple[int, int]) -> tuple[int, int]:
+        """Window pixel -> internal-surface pixel.
+
+        On the base class because every scene that reads a mouse needs it, and
+        because it has to be the mapping `App._present` actually draws with -- a
+        scene that worked the letterboxing out for itself would put the cursor
+        somewhere other than where it visibly is the first time the window was
+        an awkward size.
+        """
+        window = pygame.display.get_surface()
+        size = window.get_size() if window else (config.WINDOW_W, config.WINDOW_H)
+        return config.window_to_internal(window_pos[0], window_pos[1], *size)
+
 
 class App:
     """Window, clock, and the integer upscale from the internal surface.

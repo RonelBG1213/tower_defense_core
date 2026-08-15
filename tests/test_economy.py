@@ -246,3 +246,33 @@ def test_clearing_a_wave_pays_its_bounty() -> None:
     assert world.wave_index == 1
     # Three grunts leaked, at 0 bounty each, plus the wave's 10.
     assert world.gold >= world.level.waves[0].bounty
+
+
+# --- the opening purse -------------------------------------------------------
+# Not a check the sim makes -- it is a claim about a stage, asked by
+# tools/make_level.py when a stage is written and again by game/difficulty.py
+# when a difficulty scales the purse it was written with.
+def test_a_purse_that_cannot_buy_a_board_is_refused() -> None:
+    """The dearest tower plus two of the cheapest, or the stage opens dead.
+
+    Gold does not carry between stages, so a purse covering only the expensive
+    tower means wave 1 is met by a single turret and the leak is the price
+    list's fault rather than the player's.
+    """
+    costs = sorted(t.build_cost for t in TOWERS.values())
+    needed = costs[-1] + costs[0] * 2
+
+    assert economy.opening_purse_problems(make_level(gold=needed), TOWERS) == []
+
+    problems = economy.opening_purse_problems(make_level(gold=needed - 1), TOWERS)
+    assert len(problems) == 1
+    assert str(needed) in problems[0]
+    assert "cannot" in problems[0]
+
+
+def test_the_purse_rule_says_nothing_about_a_two_tower_palette() -> None:
+    """"The dearest plus two of the cheapest" stops describing a board below
+    three towers, and a rule that has stopped meaning anything should be quiet
+    rather than confidently wrong."""
+    pair = {key: TOWERS[key] for key in ("arrow", "beam")}
+    assert economy.opening_purse_problems(make_level(gold=1), pair) == []

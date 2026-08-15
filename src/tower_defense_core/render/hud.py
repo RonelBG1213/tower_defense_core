@@ -54,7 +54,13 @@ def card_at(sx: int, sy: int) -> str | None:
     return None
 
 
-def draw_status(surface: pygame.Surface, run: Run, world: World) -> None:
+#: Left edge of the wave counter. The difficulty tag has to stay clear of it.
+WAVE_X = config.INTERNAL_W - 132
+
+
+def draw_status(
+    surface: pygame.Surface, run: Run, world: World, difficulty=None
+) -> None:
     """The top strip: lives, gold, map, wave, and what happens next."""
     pygame.draw.rect(surface, config.PANEL, (0, 0, config.INTERNAL_W, config.HUD_H))
     pygame.draw.rect(surface, config.DARK, (0, config.HUD_H - 1, config.INTERNAL_W, 1))
@@ -62,7 +68,7 @@ def draw_status(surface: pygame.Surface, run: Run, world: World) -> None:
     lives_colour = config.BAD if world.lives <= 5 else config.WHITE
     text(surface, f"LIVES {world.lives}", 6, 5, lives_colour, size=13)
     text(surface, f"GOLD {world.gold}", 82, 5, config.GOLD, size=13)
-    text(
+    stage = text(
         surface,
         f"{world.level.name}  ({run.map_number}/{run.maps_total})",
         158,
@@ -71,10 +77,33 @@ def draw_status(surface: pygame.Surface, run: Run, world: World) -> None:
         size=13,
     )
 
+    _draw_difficulty(surface, difficulty, stage.right + 6)
+
     wave_label = f"WAVE {world.wave_number}/{world.waves_total}"
-    text(surface, wave_label, config.INTERNAL_W - 132, 5, config.WHITE, size=13)
+    text(surface, wave_label, WAVE_X, 5, config.WHITE, size=13)
 
     _draw_next_wave(surface, world)
+
+
+def _draw_difficulty(surface: pygame.Surface, difficulty, x: int) -> None:
+    """A tag beside the stage name, shown only when it is not the default.
+
+    Not shown on Normal on purpose, the same way a health bar only appears once
+    something has been hurt: the tag is there to say the numbers on this screen
+    are not the ones the game is described by, and on Normal they are.
+
+    Positioned from the rect `renderer.text` returns for the stage name rather
+    than from a constant, and dropped entirely if it would reach the wave
+    counter -- stage names vary in length by a factor of three, so a fixed
+    column would either overlap on the long ones or float on the short ones.
+    """
+    if difficulty is None or difficulty.is_default:
+        return
+    label = difficulty.name.upper()
+    if x + len(label) * 6 > WAVE_X:
+        return
+    colour = config.GOOD if difficulty.is_easier else config.BAD
+    text(surface, label, x, 5, colour, size=13)
 
 
 def _draw_next_wave(surface: pygame.Surface, world: World) -> None:

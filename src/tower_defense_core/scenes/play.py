@@ -67,6 +67,8 @@ class PlayScene(Scene):
         start_index: int = 0,
         effects_on: bool = True,
         autoplay_bot: autoplay.Bot | None = None,
+        difficulty=None,
+        menu=None,
     ) -> None:
         self.campaign = campaign
         self.tower_types = tower_types
@@ -75,6 +77,16 @@ class PlayScene(Scene):
         self.seed = seed
         self.start_index = start_index
         self.effects_on = effects_on
+        #: The tier this campaign was scaled by, carried for the label alone --
+        #: the scaling already happened, in `MenuScene.start_at`, and nothing
+        #: below this line reads it except the HUD and the end banner.
+        self.difficulty = difficulty
+        #: The menu that made this scene, or None when there was none (a tool
+        #: driving `PlayScene` directly). Escape returns *it* rather than a fresh
+        #: one, because it holds the only untransformed copy of the campaign --
+        #: rebuilding a menu from `self.campaign` would let the next difficulty
+        #: be applied on top of this one.
+        self.menu = menu
         #: Set by `--watch`. The bot supplies the command the player otherwise
         #: would, through exactly the same field, so watching it play and
         #: playing are the same code path.
@@ -120,11 +132,11 @@ class PlayScene(Scene):
 
     def _on_key(self, event: pygame.event.Event) -> Optional[Scene]:
         if event.key == pygame.K_ESCAPE:
-            from .menu import MenuScene
-
-            return MenuScene(
-                self.campaign, self.tower_types, self.creep_types, self.atlas, self.seed
-            )
+            # The menu that made this scene, not a new one -- see `self.menu`.
+            # With no menu behind it (a tool driving PlayScene directly) there is
+            # nothing to go back to, so Escape does nothing rather than
+            # inventing a title screen over transformed content.
+            return self.menu
         if event.key == pygame.K_r:
             self._new_run()
             return None
@@ -162,7 +174,7 @@ class PlayScene(Scene):
         self.hover_tile = self._tile_under(window_pos)
 
     def _on_click(self, window_pos: tuple[int, int], button: int) -> None:
-        sx, sy = self._to_internal(window_pos)
+        sx, sy = self.to_internal(window_pos)
 
         card = hud.card_at(sx, sy)
         if card is not None:
@@ -205,13 +217,8 @@ class PlayScene(Scene):
                 return True
         return False
 
-    def _to_internal(self, window_pos: tuple[int, int]) -> tuple[int, int]:
-        window = pygame.display.get_surface()
-        width, height = window.get_size() if window else (config.WINDOW_W, config.WINDOW_H)
-        return config.window_to_internal(window_pos[0], window_pos[1], width, height)
-
     def _tile_under(self, window_pos: tuple[int, int]) -> tuple[int, int] | None:
-        sx, sy = self._to_internal(window_pos)
+        sx, sy = self.to_internal(window_pos)
         map_w, map_h = self.run.world.level.pixel_size
         if not self.camera.is_over_map(sx, sy, map_w, map_h):
             return None
@@ -276,7 +283,7 @@ class PlayScene(Scene):
         self.renderer.draw_world(surface, world, camera, self.effects)
         self._draw_overlay(surface, world, camera)
 
-        hud.draw_status(surface, self.run, world)
+        hud.draw_status(surface, self.run, world, self.difficulty)
         hud.draw_palette(surface, world, self.selected, self.tower_types)
         hud.draw_message(surface, self.message, self.message_ticks)
 
@@ -297,6 +304,11 @@ class PlayScene(Scene):
             )
 
     def _draw_banner(self, surface: pygame.Surface) -> None:
+        # The end screen names the difficulty even on Normal, unlike the HUD tag.
+        # A finished run is a result, and a result that does not say what it was
+        # played on cannot be compared with anything.
+        tier = f" on {self.difficulty.name}" if self.difficulty is not None else ""
+
         if self.paused:
             hud.draw_banner(surface, "PAUSED", "P to resume")
         elif self.run.outcome is RunOutcome.WON:
@@ -304,12 +316,13 @@ class PlayScene(Scene):
             hud.draw_banner(
                 surface,
                 "HELD",
-                f"{self.run.lives} lives left, {seconds:.0f}s  --  R to run it again",
+                f"{self.run.lives} lives left{tier}, {seconds:.0f}s"
+                "  --  R to run it again",
             )
         elif self.run.outcome is RunOutcome.LOST:
             hud.draw_banner(
                 surface,
                 "OVERRUN",
-                f"{self.run.world.level.name}, wave {self.run.world.wave_number}"
-                "  --  R to start over",
+                f"{self.run.world.level.name}{tier}, wave "
+                f"{self.run.world.wave_number}  --  R to start over",
             )

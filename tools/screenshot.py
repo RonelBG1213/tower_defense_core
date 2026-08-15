@@ -9,6 +9,7 @@ would show, not an approximation of it.
     python tools/screenshot.py play out.png
     python tools/screenshot.py play out.png --map 12 --ticks 1800
     python tools/screenshot.py play out.png --ticks 3000 --hover 8,5
+    python tools/screenshot.py play out.png --difficulty hard --map 12
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from tower_defense_core import config  # noqa: E402
 from tower_defense_core.core import campaign_io  # noqa: E402
 from tower_defense_core.game import autoplay  # noqa: E402
 from tower_defense_core.game.creeps import load_creeps  # noqa: E402
+from tower_defense_core.game.difficulty import load_difficulties  # noqa: E402
 from tower_defense_core.game.towers import load_towers  # noqa: E402
 from tower_defense_core.render.atlas import MissingAtlasError, load as load_atlas  # noqa: E402
 from tower_defense_core.scenes.menu import MenuScene  # noqa: E402
@@ -46,6 +48,9 @@ def parse_args(argv=None) -> argparse.Namespace:
         help="simulate this many ticks before drawing, with the reference bot playing",
     )
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--difficulty", default="", help="easy, normal or hard; normal otherwise"
+    )
     parser.add_argument(
         "--hover",
         default="",
@@ -83,7 +88,15 @@ def main(argv=None) -> int:
         print(f"--map must be between 1 and {len(campaign)}", file=sys.stderr)
         return 1
 
-    menu = MenuScene(campaign, tower_types, creep_types, atlas, seed=args.seed)
+    menu = MenuScene(
+        campaign,
+        tower_types,
+        creep_types,
+        atlas,
+        seed=args.seed,
+        difficulties=load_difficulties(config.DIFFICULTY_DATA),
+        difficulty_id=args.difficulty,
+    )
     scene = menu if args.scene == "menu" else menu.start_at(args.map - 1)
 
     if args.scene == "play":

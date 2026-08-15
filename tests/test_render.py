@@ -217,6 +217,43 @@ def test_the_hud_draws_in_every_wave_state(atlas: Atlas, surface) -> None:
     hud.draw_banner(surface, "OVERRUN", "R to start over")
 
 
+# --- the difficulty tag ------------------------------------------------------
+def test_the_difficulty_tag_clears_the_wave_counter_on_every_stage() -> None:
+    """The tag is drawn from the stage name's own rect, beside a name that
+    varies in length by a factor of three. Checked against the real campaign
+    because that is where the long names actually are."""
+    from tower_defense_core.core import campaign_io
+    from tower_defense_core.game.difficulty import load_difficulties
+
+    if not (config.LEVELS_DIR / "campaign.json").exists():
+        pytest.skip("no maps built yet -- run `python tools/make_level.py`")
+
+    pygame.init()
+    probe = pygame.Surface((config.INTERNAL_W, config.INTERNAL_H))
+    campaign = campaign_io.load(config.LEVELS_DIR / "campaign.json")
+    tiers = load_difficulties(config.DIFFICULTY_DATA)
+    widest = max((t.name for t in tiers.values()), key=len).upper()
+
+    for number, level in enumerate(campaign.maps, start=1):
+        label = f"{level.name}  ({number}/{len(campaign)})"
+        stage = text(probe, label, 158, 5, size=13)
+        tag = text(probe, widest, stage.right + 6, 5, size=13)
+        assert tag.right <= hud.WAVE_X, f"'{widest}' runs into the wave counter on {label}"
+
+
+def test_the_status_strip_draws_with_and_without_a_difficulty(atlas: Atlas, surface) -> None:
+    from tower_defense_core.core.campaign import Campaign
+    from tower_defense_core.game.difficulty import load_difficulties
+    from tower_defense_core.game.run import Run
+
+    world = make_world()
+    run_state = Run(Campaign(maps=(world.level,)), TOWERS, CREEPS)
+
+    hud.draw_status(surface, run_state, run_state.world, None)
+    for tier in load_difficulties(config.DIFFICULTY_DATA).values():
+        hud.draw_status(surface, run_state, run_state.world, tier)
+
+
 # --- the build overlay -------------------------------------------------------
 def test_the_ghost_draws_for_both_a_legal_and_an_illegal_plot(atlas: Atlas, surface) -> None:
     world = make_world(gold=100)
@@ -293,6 +330,109 @@ def test_the_upgrade_rows_are_where_the_panel_drew_them(atlas: Atlas, surface) -
         assert panel.contains(rect)
     for above, below in zip(ordered, ordered[1:]):
         assert above.bottom <= below.top, "two rows overlap; a click would be ambiguous"
+
+
+# --- the title screen --------------------------------------------------------
+@pytest.fixture
+def menu(atlas: Atlas):
+    from tower_defense_core.core.campaign import Campaign
+    from tower_defense_core.game.difficulty import load_difficulties
+    from tower_defense_core.scenes.menu import MenuScene
+
+    from .helpers import make_level
+
+    campaign = Campaign(maps=(make_level(name="Green Lane"),), heal_per_map=3)
+    return MenuScene(
+        campaign,
+        TOWERS,
+        CREEPS,
+        atlas,
+        difficulties=load_difficulties(config.DIFFICULTY_DATA),
+    )
+
+
+def test_the_chips_fit_side_by_side_inside_the_screen(menu) -> None:
+    from tower_defense_core.scenes.menu import chip_rects
+
+    rects = chip_rects(len(menu.tiers))
+    assert rects[0].left >= 0
+    assert rects[-1].right <= config.INTERNAL_W
+    for left, right in zip(rects, rects[1:]):
+        assert left.right <= right.left
+
+
+def test_every_chip_label_fits_on_it(menu) -> None:
+    """A blurb running past its chip lands on the next one and both stop reading."""
+    from tower_defense_core.scenes.menu import CHIP_W
+
+    pygame.init()
+    probe = pygame.Surface((config.INTERNAL_W, config.INTERNAL_H))
+    for index, tier in enumerate(menu.tiers):
+        name = text(probe, f"{index + 1} {tier.name}", 0, 0, size=13)
+        blurb = text(probe, tier.blurb, 0, 0, size=11)
+        assert name.width <= CHIP_W - 10, tier.id
+        assert blurb.width <= CHIP_W - 10, tier.blurb
+
+
+def test_the_menu_draws_with_each_difficulty_selected(menu, surface) -> None:
+    for index in range(len(menu.tiers)):
+        menu.selected = index
+        menu.draw(surface)
+
+
+def test_the_arrows_choose_and_stop_at_the_ends(menu) -> None:
+    """They move the selection instead of starting the game, which is the one
+    input this screen took away."""
+    menu.selected = 0
+    assert menu._selects(pygame.K_LEFT) and menu.selected == 0
+    assert menu._selects(pygame.K_RIGHT) and menu.selected == 1
+    menu.selected = len(menu.tiers) - 1
+    assert menu._selects(pygame.K_RIGHT) and menu.selected == len(menu.tiers) - 1
+    assert not menu._selects(pygame.K_SPACE), "space should start the game, not choose"
+
+
+def test_starting_applies_the_selected_difficulty(menu) -> None:
+    menu.selected = menu.tiers.index(menu.difficulties["hard"])
+    scene = menu.start_at(0)
+    assert scene.difficulty.id == "hard"
+    assert scene.campaign.maps[0].starting_lives == menu.difficulties["hard"].starting_lives
+    assert scene.run.world.lives == menu.difficulties["hard"].starting_lives
+
+
+def test_going_back_to_the_menu_does_not_stack_difficulties(menu) -> None:
+    """The bug this whole arrangement exists to prevent.
+
+    Escape returns the menu that holds the *untransformed* campaign. A menu
+    rebuilt from the scene's own campaign would apply the next difficulty on top
+    of the last one, and Easy-after-Hard is a tier nobody designed.
+    """
+    menu.selected = menu.tiers.index(menu.difficulties["hard"])
+    hard_scene = menu.start_at(0)
+
+    returned = hard_scene._on_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    assert returned is menu
+
+    returned.selected = returned.tiers.index(returned.difficulties["easy"])
+    easy_scene = returned.start_at(0)
+
+    straight, _creeps = menu.difficulties["easy"].apply(menu.campaign, CREEPS)
+    assert easy_scene.campaign == straight
+
+
+def test_a_menu_with_no_difficulties_still_plays(atlas: Atlas, surface) -> None:
+    """A tool or a stripped build may load none, and that is a campaign played
+    exactly as written rather than a crash."""
+    from tower_defense_core.core.campaign import Campaign
+    from tower_defense_core.scenes.menu import MenuScene
+
+    from .helpers import make_level
+
+    campaign = Campaign(maps=(make_level(),))
+    bare = MenuScene(campaign, TOWERS, CREEPS, atlas)
+    bare.draw(surface)
+    scene = bare.start_at(0)
+    assert scene.difficulty is None
+    assert scene.campaign is campaign
 
 
 def test_the_tooltip_stays_on_screen_near_the_right_edge(atlas: Atlas, surface) -> None:

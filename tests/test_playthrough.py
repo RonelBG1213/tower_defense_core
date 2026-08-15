@@ -22,8 +22,9 @@ import pytest
 from tower_defense_core import config
 from tower_defense_core.core import campaign_io
 from tower_defense_core.core.campaign import Campaign
-from tower_defense_core.game import autoplay
+from tower_defense_core.game import autoplay, economy
 from tower_defense_core.game.creeps import load_creeps
+from tower_defense_core.game.difficulty import load_difficulties
 from tower_defense_core.game.run import Run, RunOutcome
 from tower_defense_core.game.towers import load_towers
 
@@ -113,9 +114,8 @@ def test_every_stage_can_afford_a_real_board_on_arrival(content) -> None:
     catches the same thing after a rebalance of `data/towers.json`.
     """
     campaign, towers, _creeps = content
-    costs = sorted(t.build_cost for t in towers.values())
     for level in campaign.maps:
-        assert level.starting_gold >= costs[-1] + costs[0] * 2, level.name
+        assert economy.opening_purse_problems(level, towers) == [], level.name
 
 
 # --- the floor ---------------------------------------------------------------
@@ -209,6 +209,88 @@ def test_the_greedy_bot_still_gets_a_long_way(greedy_run) -> None:
     with twenty stages "a long way" is worth stating as more than a couple.
     """
     assert greedy_run.map_number >= 5, f"greedy died on stage {greedy_run.map_number}"
+
+
+# --- the difficulties ---------------------------------------------------------
+# One seed per tier. The coverage that matters here is *every tier*, not every
+# opening -- the openings are what the campaign scope above is for -- and a whole
+# extra campaign per seed per tier is the most expensive thing this suite could
+# buy. `tools/balance.py --difficulty all --seeds 8` is the real measurement.
+@pytest.fixture(scope="module")
+def tiers():
+    return load_difficulties(config.DIFFICULTY_DATA)
+
+
+@pytest.fixture(scope="module")
+def outer_tier_runs(content, tiers) -> dict[str, Run]:
+    """A reference campaign on the easiest and hardest tiers.
+
+    Normal is not replayed here -- it is `reference_runs`, which is the same
+    thing by construction, because Normal is the identity transform.
+    """
+    campaign, towers, creeps = content
+    ordered = list(tiers.values())
+    runs = {}
+    for tier in (ordered[0], ordered[-1]):
+        scaled, scaled_creeps = tier.apply(campaign, creeps)
+        runs[tier.id] = play(scaled, towers, scaled_creeps, autoplay.Reference(0), 0)
+    return runs
+
+
+def test_the_reference_bot_clears_the_hardest_difficulty(outer_tier_runs, tiers) -> None:
+    """The floor, on the tier where it is a real constraint.
+
+    A difficulty nothing can be proven to finish is not a difficulty, it is
+    untested content -- and this requirement is what caps how hard Hard is
+    allowed to be. If it fails, soften the multipliers rather than deleting the
+    test.
+    """
+    hardest = list(tiers.values())[-1].id
+    run = outer_tier_runs[hardest]
+    assert run.outcome is RunOutcome.WON, (
+        f"{hardest} fell over on stage {run.map_number} "
+        f"({run.world.level.name}) wave {run.world.wave_number}"
+    )
+
+
+def test_the_reference_bot_clears_the_easiest_difficulty(outer_tier_runs, tiers) -> None:
+    easiest = list(tiers.values())[0].id
+    assert outer_tier_runs[easiest].outcome is RunOutcome.WON
+
+
+def test_the_difficulties_are_ordered(outer_tier_runs, reference_runs, tiers) -> None:
+    """The failure no per-tier check can see.
+
+    Three tiers can each sit comfortably inside their own brackets while Hard is
+    easier than Normal. Measured on what the reference bot has left at the end,
+    which is the one number that means the same thing on all three.
+    """
+    ordered = list(tiers.values())
+    easiest, hardest = ordered[0].id, ordered[-1].id
+    # Seed 0 throughout. Comparing one tier's seed 0 against another's best of
+    # two would measure the seeds rather than the tiers.
+    finishes = [
+        outer_tier_runs[easiest].lives,
+        reference_runs[0].lives,
+        outer_tier_runs[hardest].lives,
+    ]
+    assert finishes[0] > finishes[1] > finishes[2], (
+        f"{[t.name for t in ordered]} finish on {finishes} -- not ordered"
+    )
+
+
+def test_a_wall_of_arrows_still_fails_the_hardest_difficulty(content, tiers) -> None:
+    """The ceiling holds where it is supposed to.
+
+    Deliberately not asserted on the easiest tier: a bad build surviving is what
+    an easy difficulty *is*, and `tools/balance.py` reports the greedy bot
+    clearing it rather than failing on it.
+    """
+    campaign, towers, creeps = content
+    hardest = list(tiers.values())[-1]
+    scaled, scaled_creeps = hardest.apply(campaign, creeps)
+    run = play(scaled, towers, scaled_creeps, autoplay.Greedy(), 0)
+    assert run.outcome is RunOutcome.LOST
 
 
 # --- the sanity check --------------------------------------------------------

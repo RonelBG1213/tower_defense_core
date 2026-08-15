@@ -1,0 +1,84 @@
+{
+  "_comment": [
+    "The three difficulties. Keys starting with an underscore are comments --",
+    "JSON has none of its own and this is where an explanation is worth most.",
+    "",
+    "A difficulty is a PURE TRANSFORM of the shipped campaign and bestiary,",
+    "applied once before a run starts. There is one campaign.json and one",
+    "creeps.json; nothing here regenerates content and nothing in the simulation",
+    "knows a difficulty exists. See game/difficulty.py.",
+    "",
+    "normal is THE IDENTITY. Every multiplier is 1.0 and the lives and heal match",
+    "what tools/make_level.py writes, so playing on normal is bit-for-bit the game",
+    "that ships -- and every balance number measured for it stays true. A test",
+    "asserts that identity rather than trusting it.",
+    "",
+    "starting_lives and heal_per_map are ABSOLUTE, not multipliers, because the",
+    "identity above has to be checkable. The other three are multipliers because",
+    "they apply across twenty stages of different numbers.",
+    "",
+    "armour and speed are deliberately absent. Armour and the 1-damage floor are",
+    "what make tower choice matter at all; scaling them would change WHICH tower",
+    "answers a brute rather than how hard the brute is, which is a different game",
+    "per difficulty rather than a difficulty."
+  ],
+
+  "easy": {
+    "_note": [
+      "Forgiving of a bad build. This is the one difficulty where a wall of the",
+      "cheapest tower is ALLOWED to win -- tools/balance.py reports the greedy bot",
+      "clearing easy rather than failing on it, because 'a bad build survives it'",
+      "is what easy means. As it happens it does not quite: greedy reaches stage 10",
+      "here against 8 on normal and 7 on hard, which is the ordering the tool",
+      "checks. The reference bot must still win, and the idle bot must still lose."
+    ],
+    "name": "Easy",
+    "blurb": "room to learn",
+    "starting_lives": 30,
+    "heal_per_map": 3,
+    "creep_hp": 0.85,
+    "creep_count": 0.85,
+    "gold": 1.25
+  },
+
+  "normal": {
+    "_note": "The game as designed and as measured. Do not tune this away from an exact identity -- tune the stages in tools/make_level.py instead.",
+    "name": "Normal",
+    "blurb": "as designed",
+    "starting_lives": 20,
+    "heal_per_map": 1,
+    "creep_hp": 1.0,
+    "creep_count": 1.0,
+    "gold": 1.0
+  },
+
+  "hard": {
+    "_note": [
+      "A 14-life bar instead of 20, and creeps a shade tougher and more numerous.",
+      "These numbers look timid and are not: the reference bot must clear this on",
+      "EVERY seed, and it finishes on 8 of 14 at worst against 10 of 20 on normal.",
+      "",
+      "Almost everything bolder was measured and rejected -- the balance tool has",
+      "the whole story, and the README's difficulty section summarises it. Two",
+      "results worth carrying:",
+      "",
+      "  heal_per_map 0 loses the reference bot 2 campaigns in 5 with no change to",
+      "  the creeps at all. The between-stage refund very nearly cancels the",
+      "  attrition, so removing it is a far bigger change than it reads as.",
+      "",
+      "  gold 0.95 loses it 4 in 8. The purse is the dial to leave alone: gold does",
+      "  not carry, so a cut lands hardest in act one where the board is smallest",
+      "  and the marginal tower matters most.",
+      "",
+      "Creep hp is also nearer its ceiling than it looks -- 1.15 drops a campaign,",
+      "and 1.25 makes stage 18 unclearable on its own."
+    ],
+    "name": "Hard",
+    "blurb": "thin margins",
+    "starting_lives": 14,
+    "heal_per_map": 1,
+    "creep_hp": 1.05,
+    "creep_count": 1.05,
+    "gold": 1.0
+  }
+}

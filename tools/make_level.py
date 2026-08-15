@@ -54,6 +54,7 @@ from tower_defense_core.core.level import (  # noqa: E402
 from tower_defense_core.core.path import GOAL, PATH, SPAWN  # noqa: E402
 from tower_defense_core.core import campaign_io, level_io  # noqa: E402
 from tower_defense_core.game.creeps import load_creeps  # noqa: E402
+from tower_defense_core.game.economy import opening_purse_problems  # noqa: E402
 from tower_defense_core.game.towers import load_towers  # noqa: E402
 
 COLS = 30
@@ -523,36 +524,6 @@ def build(spec: MapSpec) -> Level:
     )
 
 
-def _opening_purse_problems(level: Level, tower_types: dict) -> list[str]:
-    """Every stage must open able to afford the dearest tower and two cheap ones.
-
-    Gold does not carry between stages, so every stage starts cold. A purse that
-    covers only the dearest tower means a player who opens with one faces wave
-    1 with a single turret and a guaranteed leak -- and the leak is a
-    consequence of the *price list*, not of anything they did wrong.
-
-    This was found by the balance tool, not by reasoning. It was originally
-    "the dearest plus the cheapest", and that was enough while the dearest tower
-    was a 55-gold tesla. With a 78-gold chaos tower on the palette it stopped
-    being enough: the reference seeds whose shopping list opened a stage with a
-    chaos bought one turret and one arrow, held nothing, and lost campaigns in
-    the first act. Two cheap towers behind the expensive one is the difference
-    between an eccentric opening and a dead one.
-    """
-    costs = sorted(tower_type.build_cost for tower_type in tower_types.values())
-    if len(costs) < 3:
-        return []
-    needed = costs[-1] + costs[0] * 2
-    if level.starting_gold < needed:
-        return [
-            f"opens with {level.starting_gold} gold, but the dearest tower "
-            f"({costs[-1]}) plus two of the cheapest ({costs[0]}) costs "
-            f"{needed} -- a player who buys the expensive one first cannot "
-            "put a board behind it"
-        ]
-    return []
-
-
 # --- writing --------------------------------------------------------------------
 def main() -> int:
     if COLS > config.MAX_MAP_COLS or ROWS > config.MAX_MAP_ROWS:
@@ -575,7 +546,9 @@ def main() -> int:
             return 1
 
         problems = level.problems(known_creeps)
-        problems.extend(_opening_purse_problems(level, tower_types))
+        # The same rule `game/difficulty.py` runs after it scales a purse, so a
+        # stage cannot pass here and then be unaffordable on Hard.
+        problems.extend(opening_purse_problems(level, tower_types))
         if problems:
             # Refuse to write rather than write something the game will refuse
             # to load. A bad map caught here names the spec; caught at startup

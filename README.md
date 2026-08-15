@@ -151,6 +151,69 @@ three was right for four maps and would refill the bar after every one of twenty
 
 `R` starts a new campaign, never a new stage.
 
+## Difficulty
+
+Three tiers, chosen on the title screen or with `--difficulty`.
+
+| | lives | heal | creep hp | creep count | purse |
+| --- | --- | --- | --- | --- | --- |
+| **Easy** — room to learn | 30 | 3 | ×0.85 | ×0.85 | ×1.25 |
+| **Normal** — as designed | 20 | 1 | ×1.00 | ×1.00 | ×1.00 |
+| **Hard** — thin margins | 14 | 1 | ×1.05 | ×1.05 | ×1.00 |
+
+**A difficulty is a pure transform, not three campaigns.** There is one
+`campaign.json` and one `creeps.json`; `game/difficulty.py` scales the pair
+before a run is built, and nothing downstream — `World`, `sim`, `Run`, the three
+bots — learns that difficulties exist. So a stage tuned in `make_level.py` is
+tuned on all three at once, adding a tier is five numbers in
+`data/difficulty.json`, and the whole thing is testable without simulating a
+tick.
+
+**Normal is the identity**, checked rather than intended: every multiplier is
+1.0 and the lives and heal match what the generator writes, so playing Normal is
+bit-for-bit the game measured below. `test_normal_is_exactly_the_shipped_game`
+compares the whole transformed campaign against the original, and
+`test_normal_agrees_with_the_generator_about_lives_and_heal` names the drift if
+someone edits `STARTING_LIVES` without editing the JSON.
+
+Armour and speed are deliberately untouched. Armour and the 1-damage floor are
+what make tower choice matter; scaling them would change *which tower answers a
+brute* rather than how hard the brute is — a different game per tier rather than
+a difficulty.
+
+### Hard's numbers look timid, and are not
+
+Every one of them is what survived measurement. The reference bot must clear
+Hard on **every** seed, and that requirement is what caps the tier — the bot has
+far less headroom on Normal than its 8/8 suggests. Its per-seed finishes there
+are `[10, 15, 16, 18, 20, 20, 20, 20]`: four seeds untouched and one at half a
+bar, and that one outlier is the whole constraint.
+
+What was tried and rejected, all at eight seeds unless noted:
+
+| change | reference | why it fails |
+| --- | --- | --- |
+| `heal 0`, creeps untouched | 3/5 | the refund very nearly cancels the attrition, so removing it is a far bigger change than it reads as |
+| `gold ×0.95`, 16 lives | 4/8 | gold does not carry, so a cut lands hardest in act one where the board is smallest |
+| `gold ×0.90`, 12 lives, hp ×1.25 | 0/2 | the first attempt. Died on stage 4 |
+| `count ×1.10`, 16 lives | 3/5 | |
+| `hp ×1.15` | 2/3 | |
+| `hp ×1.25` | — | makes stage 18 unclearable *standalone*, not just in a campaign |
+
+Two things that surprised me and are worth carrying:
+
+*The heal is the dominant term, not the life bar.* Clearing a stage refunds one
+life and the bot loses roughly one per stage, so it runs near its cap for most of
+a campaign and the cap — not the total budget — is what a bad stage runs into.
+That is why Hard cuts the bar to 14 and keeps the refund, rather than the
+reverse.
+
+*The outcome is chaotic in the multipliers, not smooth.* `hp ×1.05` finishes
+*higher* than baseline on some seeds. The sim is deterministic, but a creep dying
+one tick later shifts the gold, which shifts what the bot buys, which cascades —
+so a three-seed reading of a small multiplier is noise, and the meaningful signal
+is which configurations drop a campaign at all.
+
 ## Setup
 
 ```sh
@@ -178,16 +241,18 @@ The art and the stages are both generated, not committed. Build them once:
 | --- | --- |
 | `python main.py` | Play |
 | `python main.py --map 12` | Jump to a stage. For tuning: you arrive at that stage's own lives, so it is not the game a campaign gives you |
+| `python main.py --difficulty hard` | Skip the title screen and start on a tier. Chosen on the title screen otherwise |
 | `python main.py --watch` | Let the reference bot play it, through the same commands you would issue |
 | `python main.py --no-effects` | Damage numbers and shake off. The game must play identically |
 | `python main.py --smoke` | Pixel-fidelity check: every sprite must upscale with hard edges |
-| `python -m pytest` | Full suite, headless, no window. About two minutes — most of it is `test_playthrough.py` playing whole campaigns |
-| `python -m pytest -m "not slow"` | Everything except those, in about three seconds |
+| `python -m pytest` | Full suite, headless, no window. About two and a quarter minutes — nearly all of it is `test_playthrough.py` playing whole campaigns on three difficulties |
+| `python -m pytest -m "not slow"` | Everything except those, in about two seconds |
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
+| Title screen: `←` `→`, `1`–`3`, or click a chip | Choose a difficulty. Anything else begins |
 | `1`–`6`, or click a card | Pick a tower |
 | Left click a plot | Build it |
 | `D` / `F` / `G` | On the tower under the cursor: buy damage, fire rate, spread |
@@ -212,7 +277,7 @@ src/tower_defense_core/
   game/     towers, creeps, waves, targeting, the tick  <- no pygame
   render/   atlas, camera, renderer, HUD, build overlay, effects
   scenes/   menu, play, smoke
-data/       towers.json, creeps.json   -- content, not code
+data/       towers.json, creeps.json, difficulty.json  -- content, not code
 levels/     stage01..20.json, campaign.json
 tools/      art generator, stage builder, balance, headless screenshots
 ```
@@ -253,19 +318,41 @@ decision rather than whatever the list happened to hold.
 ## Balance
 
 ```sh
-python tools/balance.py
+python tools/balance.py                    # all three tiers, plus the ordering check
 python tools/balance.py --seeds 16
-python tools/balance.py --stages 11-15    # one act, in a fifth of the time
+python tools/balance.py --difficulty hard  # one tier, in a third of the time
+python tools/balance.py --stages 11-15     # one act, in a fifth of the time
 ```
 
 Three bots, because they fail independently. A suite of nothing but "must win"
 cannot tell a balanced game from a game with no enemies in it.
 
-| | must | currently (8 seeds) |
+| | must | on Normal (8 seeds) |
 | --- | --- | --- |
-| **reference** — buys the cheapest improvement on any track, calls waves in when there is nothing left to buy | clear the campaign on every seed | 8/8, ~3540s, worst finish 10 of 20 lives |
-| **greedy** — spends everything on arrows, never upgrades | lose | 0/8, dies on stage 8 wave 4 |
+| **reference** — buys the cheapest improvement on any track, calls waves in when there is nothing left to buy | clear the campaign on every seed, on every tier | 8/8, ~3540s, worst finish 10 of 20 lives |
+| **greedy** — spends everything on arrows, never upgrades | lose, above the easiest tier | 0/8, dies on stage 8 wave 4 |
 | **idle** — builds nothing | lose almost at once | 0/8, dies on stage 1 wave 4, 56s in |
+
+**The ceiling moves with the difficulty; the floor does not.** Greedy is allowed
+to clear a tier easier than the identity — a wall of the cheapest tower
+surviving is what Easy *means*, and failing the sweep on it would be reporting
+the design working. Reference must clear all three, because a tier nothing can
+be proven to finish is untested content rather than a difficulty.
+
+Across the three tiers, at eight seeds each:
+
+| | reference | greedy dies | idle dies |
+| --- | --- | --- | --- |
+| **Easy** | 8/8, worst finish 30 of 30 | stage 10 wave 9 | stage 1 wave 6, 83s |
+| **Normal** | 8/8, worst finish 10 of 20 | stage 8 wave 4 | stage 1 wave 4, 56s |
+| **Hard** | 8/8, worst finish 8 of 14 | stage 7 wave 8 | stage 1 wave 3, 45s |
+
+Three tiers can each sit comfortably inside their own brackets while Hard is
+easier than Normal, and no per-tier check can see it — so sweeping more than one
+also checks that the tiers are **ordered**, on two independent measures: what the
+reference bot has left at the end (30 → 10 → 8) and how far greedy gets
+(10 → 8 → 7). Running Normal alone reproduces the row above exactly, which is
+the identity claim holding end to end rather than only in a unit test.
 
 Two scopes, because they also fail independently: a campaign can be unwinnable
 while every stage is fine alone (the heal is too small), and every stage can be
@@ -286,7 +373,7 @@ measure the same run eight times, so the seed goes to the bot instead, shifting
 its opening build and its plot choices. "Eight seeds cleared the campaign" means
 eight different ordinary defenses held.
 
-**Four findings worth knowing before you tune anything.**
+**Five findings worth knowing before you tune anything.**
 
 *Filling the board before upgrading is the wrong policy, and it took the tool to
 show it.* The reference bot originally bought a tower on every free plot before
@@ -316,6 +403,14 @@ cadence here, so which tracks it ends a campaign holding is a statement about th
 **prices** rather than about the bot. `test_the_reference_bot_buys_more_than_one_kind_of_upgrade`
 pins it: if a whole campaign of blind cheapest-first buying only ever reaches one
 track, the other two are decoration.
+
+*The between-stage heal is worth far more than the life bar, and the difficulty
+work is what showed it.* Removing the refund entirely — no change to a single
+creep — costs the reference bot two campaigns in five, while cutting the bar from
+20 lives to 14 and making creeps tougher costs it none. It refunds one life per
+stage and loses roughly one per stage, so it runs near its cap for most of a
+campaign: the cap is what a bad stage runs into, and the total budget almost
+never binds. See the difficulty section for the rest of the table.
 
 *Reach for creep count and wave spacing first when a bracket breaks*, then tower
 cost, then damage. An enemy that dies before it gets near applies no pressure
@@ -356,6 +451,13 @@ sparser board. Everything written goes through `Level.problems()`, so a branchin
 route or a wave naming a creep that does not exist fails the tool rather than the
 game.
 
+**A difficulty is a transform, not a campaign.** `data/difficulty.json` holds
+three entries of five numbers each, and `game/difficulty.py` applies one to the
+loaded campaign and bestiary before a run starts. Adding a fourth tier is an
+entry in that file and nothing else — no code, no new stages, no regeneration.
+The one rule: **Normal must stay the identity**, so tune the stages in
+`tools/make_level.py` rather than nudging Normal's multipliers.
+
 Targeting policies are code, not data — `game/targeting.py` has four, each about
 five lines. A new one is an entry in `POLICIES` plus a name in the JSON.
 
@@ -364,9 +466,11 @@ five lines. A new one is an entry in `POLICIES` plus a name in the JSON.
 ```sh
 python tools/gen_art.py                              # rebuild assets/sprites.png
 python tools/make_level.py                           # rebuild the twenty stages
-python tools/balance.py                              # where the game sits
+python tools/balance.py                              # where the game sits, all three tiers
+python tools/balance.py --difficulty hard            # one tier, in a third of the time
 python tools/screenshot.py play out.png              # render a scene headlessly
 python tools/screenshot.py play out.png --map 12 --ticks 5000 --hover 10,2
+python tools/screenshot.py play out.png --difficulty hard --map 12
 ```
 
 ## Known limits
@@ -386,6 +490,16 @@ python tools/screenshot.py play out.png --map 12 --ticks 5000 --hover 10,2
   own beyond which creeps happen to be unlocked and where its road bends. It
   makes the campaign consistent and re-tunable; it also means stage 14 is not
   *about* anything the way a hand-built one could be.
+- **Hard is capped by the reference bot, not by taste.** It is exactly as hard
+  as something that buys purely on price can still clear on every seed, which is
+  less hard than a player who has cleared Normal will want. The lever is that
+  requirement rather than the numbers: allowing the bot to lose some seeds on
+  the hardest tier would buy a lot of room, at the cost of the only automated
+  proof that the tier is finishable at all. Worth revisiting with real play data.
+- **A difficulty scales content; it cannot add any.** No tier introduces a creep,
+  changes a route, or moves a plot, because all three would mean authoring
+  twenty stages again. Hard is the same twenty fights with less margin, not
+  twenty harder fights.
 - **The bots are not players.** They have perfect information, no sense of which
   plots cover the most road, and no reaction to what a wave is made of. Their
   numbers are a bracket the game must sit inside, not a verdict on how it plays.

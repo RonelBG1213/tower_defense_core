@@ -85,6 +85,43 @@ def check_start_wave(wave_index: int, total_waves: int, wave_running: bool) -> s
     return None
 
 
+def opening_purse_problems(level: Level, tower_types: dict[str, TowerType]) -> list[str]:
+    """Whether a stage opens able to afford the dearest tower and two cheap ones.
+
+    Gold does not carry between stages, so every stage starts cold. A purse that
+    covers only the dearest tower means a player who opens with one faces wave 1
+    with a single turret and a guaranteed leak -- and the leak is a consequence
+    of the *price list*, not of anything they did wrong.
+
+    This was found by the balance tool, not by reasoning. It was originally "the
+    dearest plus the cheapest", and that was enough while the dearest tower was a
+    55-gold tesla. With a 78-gold chaos tower on the palette it stopped being
+    enough: the reference seeds whose shopping list opened a stage with a chaos
+    bought one turret and one arrow, held nothing, and lost campaigns in the
+    first act. Two cheap towers behind the expensive one is the difference
+    between an eccentric opening and a dead one.
+
+    It lives here rather than in `tools/make_level.py`, where it started, because
+    it is no longer only a generation-time rule: a difficulty multiplies a
+    stage's purse (`game/difficulty.py`), so the same question has to be asked of
+    content that was already written and passed this check once.
+    """
+    costs = sorted(tower_type.build_cost for tower_type in tower_types.values())
+    if len(costs) < 3:
+        # Fewer than three towers on the palette and "the dearest plus two of the
+        # cheapest" is not describing a board any more.
+        return []
+    needed = costs[-1] + costs[0] * 2
+    if level.starting_gold < needed:
+        return [
+            f"opens with {level.starting_gold} gold, but the dearest tower "
+            f"({costs[-1]}) plus two of the cheapest ({costs[0]}) costs "
+            f"{needed} -- a player who buys the expensive one first cannot "
+            "put a board behind it"
+        ]
+    return []
+
+
 def early_bonus(ticks_early: int, per_second: int = 1, cap: int = 25) -> int:
     """Gold for calling a wave in before its timer runs out.
 
